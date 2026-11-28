@@ -1,40 +1,19 @@
 import 'dotenv/config';
-import net from 'net';
+import dns from 'dns';
 import pg, { type Pool as PgPool, type PoolConfig, type QueryResult, type PoolClient } from 'pg';
-const { Pool, Client } = pg;
+const { Pool } = pg;
+
+// Prioritize IPv4 resolution globally without breaking TLS socket streams on Linux or Windows
+if (typeof dns.setDefaultResultOrder === 'function') {
+  dns.setDefaultResultOrder('ipv4first');
+}
 
 /**
  * Server-only PostgreSQL Connection Module for YATRA.
  * Exclusively runs in Node.js / Express backend.
- * Connects to PostgreSQL (Neon or local) accessing the esco_raw schema.
+ * Connects to PostgreSQL (Neon cloud or local) accessing the esco_raw schema.
  * Credentials are NEVER exposed to the frontend.
  */
-
-/**
- * Custom PostgreSQL Client forcing IPv4 socket family.
- * Prevents Windows dual-stack IPv6 handshake timeouts to Neon endpoints.
- */
-class IPv4PgClient extends Client {
-  constructor(config?: any) {
-    super(config);
-    const conn = (this as any).connection;
-    if (conn) {
-      const origConnect = conn.connect.bind(conn);
-      conn.connect = (port: number, host: string) => {
-        conn.stream = new net.Socket();
-        const origStreamConnect = conn.stream.connect.bind(conn.stream);
-        conn.stream.connect = (opt: any, cb: any) => {
-          if (typeof opt === 'object') {
-            opt.family = 4;
-            return origStreamConnect(opt, cb);
-          }
-          return origStreamConnect({ port: opt, host: cb, family: 4 });
-        };
-        return origConnect(port, host);
-      };
-    }
-  }
-}
 
 interface ParsedDbConfig {
   user?: string;
@@ -44,7 +23,6 @@ interface ParsedDbConfig {
   database?: string;
   connectionString?: string;
   ssl?: boolean | { rejectUnauthorized: boolean };
-  Client?: any;
 }
 
 function parsePostgresConfig(rawUrl?: string): ParsedDbConfig | null {
@@ -53,15 +31,15 @@ function parsePostgresConfig(rawUrl?: string): ParsedDbConfig | null {
   const trimmed = url.trim();
   if (!trimmed) return null;
 
-  const isNeonOrSsl = trimmed.includes('sslmode=require') || trimmed.includes('neon.tech');
-  const sslConfig = isNeonOrSsl ? { rejectUnauthorized: false } : undefined;
+  const isLocalhost = trimmed.includes('localhost') || trimmed.includes('127.0.0.1');
+  const isNeonOrSsl = trimmed.includes('sslmode=require') || trimmed.includes('neon.tech') || !isLocalhost;
+  const sslConfig = isNeonOrSsl && !isLocalhost ? { rejectUnauthorized: false } : undefined;
 
-  // For Neon or cloud SSL URLs, pass connectionString directly so pg handles SNI and pooler parameters correctly
-  if (isNeonOrSsl) {
+  // For Neon or cloud SSL URLs, pass connectionString directly with SSL config
+  if (isNeonOrSsl && !isLocalhost) {
     return {
       connectionString: trimmed,
-      ssl: sslConfig,
-      Client: IPv4PgClient
+      ssl: sslConfig
     };
   }
 
@@ -91,13 +69,15 @@ let poolInstance: PgPool | null = null;
 
 export function getLocalPgPool(): PgPool {
   if (!poolInstance) {
-    const config = parsePostgresConfig();
+    const rawUrl = process.env.DATABASE_URL || '';
+    const config = parsePostgresConfig(rawUrl);
     if (!config) {
       throw new Error('DATABASE_URL is not configured in backend environment.');
     }
 
-    const isNeonPooler = Boolean(
-      config.connectionString && config.connectionString.includes('-pooler')
+    const isCloudDb = Boolean(
+      config.ssl || 
+      (config.connectionString && (config.connectionString.includes('neon.tech') || config.connectionString.includes('-pooler')))
     );
 
     const poolConfig: PoolConfig = {
@@ -105,8 +85,8 @@ export function getLocalPgPool(): PgPool {
       max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
-      // Neon connection pooler (PgBouncer) rejects custom startup -c options
-      ...(isNeonPooler ? {} : { options: '-c search_path=esco_raw,public' })
+      // Neon PgBouncer and cloud poolers reject custom startup -c options
+      ...(isCloudDb ? {} : { options: '-c search_path=esco_raw,public' })
     };
 
     poolInstance = new Pool(poolConfig);
@@ -147,6 +127,14 @@ export async function checkDbHealth(): Promise<{
   if (!isLocalPostgresConfigured()) {
     return { connected: false, error: 'DATABASE_URL not configured' };
   }
+  const rawUrl = process.env.DATABASE_URL || '';
+  const isLocal = rawUrl.includes('localhost') || rawUrl.includes('127.0.0.1');
+  if (process.env.NODE_ENV === 'production' && isLocal) {
+    return {
+      connected: false,
+      error: 'DATABASE_URL is set to localhost in production container. Cloud PostgreSQL (Neon with ?sslmode=require) is required on Render.'
+    };
+  }
   const t0 = Date.now();
   let client: PoolClient | null = null;
   try {
@@ -185,6 +173,14 @@ export async function testLocalPostgresConnection(): Promise<{
 }> {
   if (!isLocalPostgresConfigured()) {
     return { success: false, error: 'DATABASE_URL not configured in environment' };
+  }
+  const rawUrl = process.env.DATABASE_URL || '';
+  const isLocal = rawUrl.includes('localhost') || rawUrl.includes('127.0.0.1');
+  if (process.env.NODE_ENV === 'production' && isLocal) {
+    return {
+      success: false,
+      error: 'DATABASE_URL is set to localhost in production container. Cloud PostgreSQL (Neon with ?sslmode=require) is required on Render.'
+    };
   }
 
   let client: PoolClient | null = null;

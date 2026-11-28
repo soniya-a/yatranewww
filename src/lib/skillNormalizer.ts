@@ -163,7 +163,36 @@ export const KNOWN_TECH_ALIASES: Record<string, string> = {
   "ood": "Object-Oriented Design",
   "jwt": "JWT",
   "json web token": "JWT",
-  "gemini api": "Gemini API"
+  "gemini api": "Gemini API",
+
+  // Hardware, Embedded & Digital Electronics (ECE)
+  "fpga": "FPGA",
+  "field programmable gate arrays": "FPGA",
+  "field programmable gate array": "FPGA",
+  "verilog": "Verilog",
+  "verilog hdl": "Verilog",
+  "systemverilog": "SystemVerilog",
+  "system verilog": "SystemVerilog",
+  "vhdl": "VHDL",
+  "rtl": "RTL",
+  "rtl design": "RTL",
+  "register transfer level": "RTL",
+  "modelsim": "ModelSim",
+  "embedded systems": "Embedded Systems",
+  "embedded system": "Embedded Systems",
+  "vlsi": "VLSI",
+  "pcb design": "PCB Design",
+
+  // AI / ML / Data Science
+  "machine learning": "Machine Learning",
+  "ml": "Machine Learning",
+  "deep learning": "Deep Learning",
+  "dl": "Deep Learning",
+  "neural networks": "Deep Learning",
+  "scikit learn": "Scikit-Learn",
+  "scikit-learn": "Scikit-Learn",
+  "pandas": "Pandas",
+  "numpy": "NumPy"
 };
 
 /**

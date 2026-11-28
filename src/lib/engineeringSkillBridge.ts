@@ -104,6 +104,55 @@ const DEFENSIBLE_BRIDGES: Record<string, DefensibleBridgeEntry> = {
     mappingMethod: "ESCO skill hierarchy",
     evidence: 'Spring Boot is an enterprise application framework classified under general software development frameworks (24c200e5-be20-4370-a137-ab53797f3a17)',
     confidence: 0.80
+  },
+  "FPGA": {
+    escoSkill: "field-programmable gate arrays",
+    escoUri: "http://data.europa.eu/esco/skill/fb601189-afa9-4a7b-8430-21a906483072",
+    mappingMethod: "official ESCO alternative label",
+    evidence: 'FPGA is an official ESCO alternative label for "field-programmable gate arrays" (fb601189-afa9-4a7b-8430-21a906483072)',
+    confidence: 0.99
+  },
+  "Verilog": {
+    escoSkill: "integrated circuits",
+    escoUri: "http://data.europa.eu/esco/skill/2b9f4584-da2e-44e2-a2fb-4dd4fc64c1a2",
+    mappingMethod: "ESCO skill hierarchy",
+    evidence: 'Verilog (IEEE 1364) is a hardware description language for digital integrated circuits and logic design (2b9f4584-da2e-44e2-a2fb-4dd4fc64c1a2)',
+    confidence: 0.95
+  },
+  "SystemVerilog": {
+    escoSkill: "integrated circuits",
+    escoUri: "http://data.europa.eu/esco/skill/2b9f4584-da2e-44e2-a2fb-4dd4fc64c1a2",
+    mappingMethod: "ESCO skill hierarchy",
+    evidence: 'SystemVerilog (IEEE 1800) is a hardware description and verification language for integrated circuit and ASIC design',
+    confidence: 0.95
+  },
+  "VHDL": {
+    escoSkill: "field-programmable gate arrays",
+    escoUri: "http://data.europa.eu/esco/skill/fb601189-afa9-4a7b-8430-21a906483072",
+    mappingMethod: "ESCO skill hierarchy",
+    evidence: 'VHDL (IEEE 1076) is a hardware description language used for field-programmable gate arrays and ASIC design',
+    confidence: 0.95
+  },
+  "RTL": {
+    escoSkill: "integrated circuits",
+    escoUri: "http://data.europa.eu/esco/skill/2b9f4584-da2e-44e2-a2fb-4dd4fc64c1a2",
+    mappingMethod: "ESCO skill hierarchy",
+    evidence: 'Register-transfer level (RTL) is the primary abstraction in electronic digital integrated circuit design',
+    confidence: 0.95
+  },
+  "RTL Design": {
+    escoSkill: "integrated circuits",
+    escoUri: "http://data.europa.eu/esco/skill/2b9f4584-da2e-44e2-a2fb-4dd4fc64c1a2",
+    mappingMethod: "ESCO skill hierarchy",
+    evidence: 'RTL design is the standard methodology for digital logic synthesis in integrated circuit development',
+    confidence: 0.95
+  },
+  "ModelSim": {
+    escoSkill: "field-programmable gate arrays",
+    escoUri: "http://data.europa.eu/esco/skill/fb601189-afa9-4a7b-8430-21a906483072",
+    mappingMethod: "ESCO skill hierarchy",
+    evidence: 'ModelSim is a simulation environment for VHDL/Verilog hardware designs targeting FPGAs and integrated circuits',
+    confidence: 0.90
   }
 };
 

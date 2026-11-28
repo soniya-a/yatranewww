@@ -18,14 +18,10 @@
  * Segregates primary professional engineering recommendations from
  * lower-tier technical support occupations.
  * 
- * Strict constraints:
- * - ZERO arbitrary +50/+15 boosts
- * - ZERO Gemini/AI calls for ranking
- * - ZERO embeddings
- * - Fully derived from live database joins
+ * Powered 100% by live PostgreSQL esco_raw schema queries.
  */
 
-import { supabase, isSupabaseConfigured } from './supabase';
+import { queryLocalPostgres, isLocalPostgresConfigured } from './localPostgres';
 import { resolveSkillToEsco } from './escoMatcher';
 import { bridgeSkill } from './engineeringSkillBridge';
 
@@ -90,13 +86,13 @@ function getIscoProfessionalTier(iscoCode: string): { tier: string; points: numb
 }
 
 /**
- * Deterministically ranks engineering careers based on input skills.
+ * Deterministically ranks engineering careers based on input skills using PostgreSQL.
  */
 export async function rankEngineeringCareers(
   rawOrNormalizedSkills: string[],
   topLimit: number = 10
 ): Promise<CareerRankingResult> {
-  if (!isSupabaseConfigured || !Array.isArray(rawOrNormalizedSkills) || rawOrNormalizedSkills.length === 0) {
+  if (!isLocalPostgresConfigured() || !Array.isArray(rawOrNormalizedSkills) || rawOrNormalizedSkills.length === 0) {
     return {
       totalInputSkills: rawOrNormalizedSkills?.length || 0,
       totalEffectiveEscoSkills: 0,
@@ -127,13 +123,17 @@ export async function rankEngineeringCareers(
         inputSkill: trimmed,
         escoUri: directMatch.escoUri,
         escoLabel: directMatch.escoLabel,
-        isDirect: true
+        isDirect: directMatch.mappingMethod === 'exact_preferred_label' || directMatch.mappingMethod === 'official_esco_alt_label'
       });
 
       if (!escoUriToInputs.has(directMatch.escoUri)) {
         escoUriToInputs.set(directMatch.escoUri, { direct: [], bridged: [], label: directMatch.escoLabel });
       }
-      escoUriToInputs.get(directMatch.escoUri)!.direct.push(trimmed);
+      if (directMatch.mappingMethod === 'exact_preferred_label' || directMatch.mappingMethod === 'official_esco_alt_label') {
+        escoUriToInputs.get(directMatch.escoUri)!.direct.push(trimmed);
+      } else {
+        escoUriToInputs.get(directMatch.escoUri)!.bridged.push(trimmed);
+      }
       continue;
     }
 
@@ -164,21 +164,26 @@ export async function rankEngineeringCareers(
     };
   }
 
-  // 2. Query ESCO occupation-skill relations for all active concept URIs in chunks of 15
-  const URI_CHUNK_SIZE = 15;
-  let allRelations: Array<{ occupation_uri: string; skill_uri: string }> = [];
+  // 2. Query ESCO occupation-skill relations for all active concept URIs via PostgreSQL join
+  const relationsRes = await queryLocalPostgres<{
+    occupationuri: string;
+    occupation_name: string;
+    isco_code: string;
+    skilluri: string;
+    skilllabel: string;
+  }>(`
+    SELECT 
+      r.occupationuri,
+      o.preferredlabel as occupation_name,
+      COALESCE(o.code, o.iscogroup, 'N/A') as isco_code,
+      r.skilluri,
+      r.skilllabel
+    FROM esco_raw.occupationskillrelations_en r
+    JOIN esco_raw.occupations_en o ON r.occupationuri = o.concepturi
+    WHERE r.skilluri = ANY($1::text[]);
+  `, [distinctEscoUris]);
 
-  for (let i = 0; i < distinctEscoUris.length; i += URI_CHUNK_SIZE) {
-    const chunk = distinctEscoUris.slice(i, i + URI_CHUNK_SIZE);
-    const { data: relations } = await supabase
-      .from('esco_occupation_skill_relations')
-      .select('occupation_uri, skill_uri')
-      .in('skill_uri', chunk);
-
-    if (relations) {
-      allRelations.push(...relations);
-    }
-  }
+  const allRelations = relationsRes.rows;
 
   if (allRelations.length === 0) {
     return {
@@ -190,20 +195,32 @@ export async function rankEngineeringCareers(
   }
 
   // 3. Aggregate matches per occupation
-  const occMatchMap = new Map<string, { direct: Set<string>; bridged: Set<string>; allMatchedSkills: Set<string> }>();
+  interface OccMatch {
+    occupationUri: string;
+    occupationName: string;
+    iscoCode: string;
+    direct: Set<string>;
+    bridged: Set<string>;
+    allMatchedSkills: Set<string>;
+  }
+
+  const occMatchMap = new Map<string, OccMatch>();
 
   for (const rel of allRelations) {
-    if (!occMatchMap.has(rel.occupation_uri)) {
-      occMatchMap.set(rel.occupation_uri, {
+    if (!occMatchMap.has(rel.occupationuri)) {
+      occMatchMap.set(rel.occupationuri, {
+        occupationUri: rel.occupationuri,
+        occupationName: rel.occupation_name,
+        iscoCode: rel.isco_code,
         direct: new Set(),
         bridged: new Set(),
         allMatchedSkills: new Set()
       });
     }
 
-    const mapping = escoUriToInputs.get(rel.skill_uri);
+    const mapping = escoUriToInputs.get(rel.skilluri);
     if (mapping) {
-      const target = occMatchMap.get(rel.occupation_uri)!;
+      const target = occMatchMap.get(rel.occupationuri)!;
       mapping.direct.forEach(s => {
         target.direct.add(s);
         target.allMatchedSkills.add(s);
@@ -216,57 +233,37 @@ export async function rankEngineeringCareers(
   }
 
   // 4. Prioritize candidate occupations by matched skill count
-  const sortedCandidateUris = Array.from(occMatchMap.entries())
+  const sortedCandidateMatches = Array.from(occMatchMap.values())
     .sort((a, b) => {
-      // Direct matches count first, then total matches
-      if (b[1].direct.size !== a[1].direct.size) {
-        return b[1].direct.size - a[1].direct.size;
+      if (b.direct.size !== a.direct.size) {
+        return b.direct.size - a.direct.size;
       }
-      return b[1].allMatchedSkills.size - a[1].allMatchedSkills.size;
+      return b.allMatchedSkills.size - a.allMatchedSkills.size;
     })
-    .slice(0, 60)
-    .map(entry => entry[0]);
+    .slice(0, 60);
 
-  // 5. Query occupation metadata in safe batches of 25 to prevent HTTP 414 (URI Too Long)
-  const OCC_CHUNK_SIZE = 25;
-  const occMetadata: Array<{ id: string; concept_uri: string; preferred_label: string; code: string }> = [];
+  const candidateUris = sortedCandidateMatches.map(c => c.occupationUri);
 
-  for (let i = 0; i < sortedCandidateUris.length; i += OCC_CHUNK_SIZE) {
-    const chunk = sortedCandidateUris.slice(i, i + OCC_CHUNK_SIZE);
-    const { data } = await supabase
-      .from('esco_occupations')
-      .select('id, concept_uri, preferred_label, code')
-      .in('concept_uri', chunk);
+  // 5. Query total skills for candidate occupations in ONE batch query
+  const totalSkillsRes = await queryLocalPostgres<{ occupationuri: string; count: number }>(`
+    SELECT occupationuri, count(*)::int as count
+    FROM esco_raw.occupationskillrelations_en
+    WHERE occupationuri = ANY($1::text[])
+    GROUP BY occupationuri;
+  `, [candidateUris]);
 
-    if (data) {
-      occMetadata.push(...data);
-    }
+  const occTotalSkillsMap = new Map<string, number>();
+  for (const row of totalSkillsRes.rows) {
+    occTotalSkillsMap.set(row.occupationuri, row.count);
   }
 
-  const occMetaLookup = new Map(occMetadata.map(o => [o.concept_uri, o]));
-
-  // 6. Pre-count exact total skills for candidate occupations in parallel
-  const occTotalSkillsMap = new Map<string, number>();
-  await Promise.all(
-    occMetadata.map(async (meta) => {
-      const { count } = await supabase
-        .from('esco_occupation_skill_relations')
-        .select('*', { count: 'exact', head: true })
-        .eq('occupation_uri', meta.concept_uri);
-      occTotalSkillsMap.set(meta.concept_uri, count || 1);
-    })
-  );
-
-  // 7. Score and format each candidate occupation
+  // 6. Score and format each candidate occupation
   const professionalList: CareerPathRecommendation[] = [];
   const technicianList: CareerPathRecommendation[] = [];
 
-  for (const meta of occMetadata) {
-    const occUri = meta.concept_uri;
-    const matches = occMatchMap.get(occUri);
-    if (!matches) continue;
-
-    const totalRelevant = occTotalSkillsMap.get(occUri) || 1;
+  for (const matches of sortedCandidateMatches) {
+    const occUri = matches.occupationUri;
+    const totalRelevant = occTotalSkillsMap.get(occUri) || matches.allMatchedSkills.size || 1;
     const directCount = matches.direct.size;
     const bridgedCount = matches.bridged.size;
     const matchedCount = matches.allMatchedSkills.size;
@@ -274,7 +271,7 @@ export async function rankEngineeringCareers(
     const coverageDecimal = matchedCount / totalRelevant;
     const coveragePercentStr = `${(coverageDecimal * 100).toFixed(2)}%`;
 
-    const tierInfo = getIscoProfessionalTier(meta.code);
+    const tierInfo = getIscoProfessionalTier(matches.iscoCode);
 
     // Transparent, bounded scoring formula:
     // - Direct Match: 10 pts per direct skill
@@ -299,9 +296,9 @@ export async function rankEngineeringCareers(
     const explanation = `Matched ${directCount} direct skill(s) (${Array.from(matches.direct).join(', ') || 'none'}) and ${bridgedCount} bridged skill(s) (${Array.from(matches.bridged).join(', ') || 'none'}). Coverage: ${coveragePercentStr} (${matchedCount}/${totalRelevant} ESCO skills). Tier: ${tierInfo.tier}.`;
 
     const recommendation: CareerPathRecommendation = {
-      occupationId: meta.id,
-      occupationName: meta.preferred_label,
-      iscoCode: meta.code,
+      occupationId: occUri,
+      occupationName: matches.occupationName,
+      iscoCode: matches.iscoCode,
       score: totalScore,
       scoreBreakdown: breakdown,
       matchedSkills: Array.from(matches.allMatchedSkills),
@@ -313,7 +310,7 @@ export async function rankEngineeringCareers(
 
     if (tierInfo.isProfessional) {
       professionalList.push(recommendation);
-    } else if (meta.code && (meta.code.startsWith('311') || meta.code.startsWith('351'))) {
+    } else if (matches.iscoCode && (matches.iscoCode.startsWith('311') || matches.iscoCode.startsWith('351'))) {
       technicianList.push(recommendation);
     }
   }

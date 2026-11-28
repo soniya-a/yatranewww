@@ -156,7 +156,12 @@ const CANONICAL_SKILL_REGISTRY: CanonicalSkillDef[] = [
   { canonical: "Arduino", domain: "electrical", aliases: ["arduino", "raspberry pi"] },
   { canonical: "PCB Design", domain: "electrical", aliases: ["pcb design", "altium", "altium designer", "kicad", "eagle"] },
   { canonical: "PLC Programming", domain: "electrical", aliases: ["plc", "plc programming", "scada", "plc automation", "industrial automation"] },
-  { canonical: "VHDL / Verilog", domain: "electrical", aliases: ["vhdl", "verilog", "fpga", "vlsi"] }
+  { canonical: "FPGA", domain: "electrical", aliases: ["fpga", "field programmable gate arrays", "field-programmable gate arrays", "xilinx", "altera"] },
+  { canonical: "Verilog", domain: "electrical", aliases: ["verilog", "verilog hdl"] },
+  { canonical: "SystemVerilog", domain: "electrical", aliases: ["systemverilog", "system verilog"] },
+  { canonical: "VHDL", domain: "electrical", aliases: ["vhdl"] },
+  { canonical: "RTL Design", domain: "electrical", aliases: ["rtl", "rtl design", "register transfer level"] },
+  { canonical: "VLSI", domain: "electrical", aliases: ["vlsi", "asic", "integrated circuit design"] }
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
