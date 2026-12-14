@@ -646,16 +646,6 @@ export const LiveJobsView: React.FC<LiveJobsViewProps> = ({ candidateProfile, on
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedJobForIntelligence(job)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs transition-all shadow-xs cursor-pointer active:scale-95"
-                      title="Inspect company-specific interview rounds, reported questions, and branch practice questions"
-                    >
-                      <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
-                      Company Intelligence
-                    </button>
-
                     {onDirectInterview && (
                       <button
                         onClick={() => onDirectInterview(job)}

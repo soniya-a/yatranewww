@@ -257,15 +257,6 @@ export const QuestionSourceCard: React.FC<QuestionSourceCardProps> = ({
       {/* 4. AI-PREDICTED EVIDENCE */}
       {category === 'AI_PREDICTED' && (
         <div className="space-y-2 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 font-bold text-amber-800">
-              <Sparkles className="w-4 h-4 text-amber-600" />
-              <span>AI PREDICTED</span>
-            </div>
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-              Zero Fabricated Reports
-            </span>
-          </div>
           <p className="text-gray-700 text-xs leading-relaxed">
             Synthesized dynamically by Gemini AI for <strong className="text-gray-900">{targetCompany}</strong> - <strong className="text-gray-900">{targetRole}</strong>.
           </p>
