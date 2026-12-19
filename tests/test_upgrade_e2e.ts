@@ -313,6 +313,7 @@ async function runDirectEngineTests() {
   assert.ok((badHrEval?.score ?? 100) <= 10, '2-char gibberish HR response must not receive >= 25 floor');
   assert.strictEqual(unansweredEval?.answer_status, 'unanswered', 'Unanswered question must stay explicitly unanswered');
   assert.strictEqual(unansweredEval?.score, 0, 'Unanswered question must score 0');
+  assert.strictEqual(badReport.summary_metrics?.answered_count, 2, 'Exactly 2 answered questions must not bleed across round slots');
   assert.strictEqual(
     badReport.communication_assessment?.status,
     'insufficient_evidence',

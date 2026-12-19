@@ -4181,8 +4181,8 @@ Return ONLY this JSON, nothing else:
 
       const baseline = ROLE_BASELINE_REQUIRED_SKILLS[effectiveDomain] || ROLE_BASELINE_REQUIRED_SKILLS.software;
       const requiredSkills = Array.from(
-        new Set([...escoSkillNames, ...baseline])
-      ).slice(0, 12);
+        new Set([...baseline, ...escoSkillNames.slice(0, 6)])
+      ).slice(0, 14);
 
       const sharedContext = buildSharedCandidateContext({
         profile: {

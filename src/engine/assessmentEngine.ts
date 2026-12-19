@@ -84,23 +84,16 @@ function extractAnswerForQuestion(
   let answerText = '';
   let codeText = '';
 
-  // 1. Direct match by question_id (e.g. Q001)
-  if (answers[q.question_id]) {
+  // 1. Direct match strictly by unique question_id (never use per-round slot_number which collides across rounds!)
+  if (q.question_id && answers[q.question_id]) {
     answerText = answers[q.question_id];
-  } else if (q.slot_number && answers[`Q${String(q.slot_number).padStart(3, '0')}`]) {
-    answerText = answers[`Q${String(q.slot_number).padStart(3, '0')}`];
-  } else if (q.slot_number && answers[String(q.slot_number - 1)]) {
+  } else if (!q.question_id && q.slot_number && answers[String(q.slot_number - 1)]) {
     answerText = answers[String(q.slot_number - 1)];
   }
 
-  // 2. Code answers (strip default placeholder text)
-  if (codeAnswers) {
-    let rawCode = '';
-    if (codeAnswers[q.question_id]) {
-      rawCode = codeAnswers[q.question_id];
-    } else if (q.slot_number && codeAnswers[`Q${String(q.slot_number).padStart(3, '0')}`]) {
-      rawCode = codeAnswers[`Q${String(q.slot_number).padStart(3, '0')}`];
-    }
+  // 2. Code answers matched strictly by unique question_id (strip default placeholder text)
+  if (codeAnswers && q.question_id && codeAnswers[q.question_id]) {
+    const rawCode = codeAnswers[q.question_id];
     const cleanedCode = (rawCode || '').replace(/\/\/\s*Write your code here\.*/gi, '').trim();
     if (cleanedCode.length > 0) {
       codeText = cleanedCode;
