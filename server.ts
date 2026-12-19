@@ -32,7 +32,7 @@ import { generateInterviewQuestions, generateCanonicalQuestionSet, getCanonicalQ
 import { getCompanyInterviewIntelligence } from "./src/services/companyIntelligenceService";
 import { evaluateInterview, getAssessmentReport, getAssessmentReportBySession } from "./src/engine/assessmentEngine";
 import type { InterviewAssessmentReport } from "./src/types/interview";
-import { generateCareerRoadmapWithGemini, GeminiRateLimitError, calculatePrioritySkillGaps } from "./src/engine/roadmapEngine";
+import { generateCareerRoadmapWithGemini, generateDeterministicCareerRoadmap, GeminiRateLimitError, calculatePrioritySkillGaps } from "./src/engine/roadmapEngine";
 import mammoth from "mammoth";
 import { ResumeIntelligenceSchema } from "./src/lib/resume/resumeSchema";
 import { performOcrOnImageBuffer } from "./src/lib/resume/ocrFallback";
@@ -1389,7 +1389,10 @@ async function startServer() {
     }
   });
 
+  const userRoadmapStore = new Map<string, { roadmap: any; metadata: any }>();
+
   app.post("/api/roadmap/generate", authenticate, async (req, res) => {
+    let normalizedInput: any = null;
     try {
       const {
         company,
@@ -1412,10 +1415,12 @@ async function startServer() {
       const companyToUse = (company || profile?.target_company || "").trim();
       const roleToUse = (role || profile?.target_role || "").trim();
       const domainToUse = (domain || profile?.domain || "software").trim();
-      
+
       let skillsToUse: string[] = [];
       if (Array.isArray(resumeSkills) && resumeSkills.length > 0) {
-        skillsToUse = resumeSkills;
+        skillsToUse = resumeSkills.map((s: any) => String(s).trim()).filter(Boolean);
+      } else if (Array.isArray(profile?.current_skills)) {
+        skillsToUse = profile.current_skills.map((s: any) => String(s).trim()).filter(Boolean);
       } else if (typeof profile?.current_skills === "string") {
         skillsToUse = profile.current_skills.split(",").map((s: string) => s.trim()).filter(Boolean);
       }
@@ -1427,7 +1432,7 @@ async function startServer() {
         });
       }
 
-      const input = {
+      normalizedInput = {
         userId: (req as any).user?.uid,
         company: companyToUse,
         role: roleToUse,
@@ -1439,15 +1444,29 @@ async function startServer() {
         experienceYears: experienceYears || 1,
         candidateName: candidateName || profile?.student_name || "Candidate",
         matchedSkills: matchedSkills || [],
-        missingSkills: missingSkills || (profile?.missing_skills ? profile.missing_skills.split(",").map((s: string) => s.trim()) : []),
+        missingSkills: missingSkills || (profile?.missing_skills ? String(profile.missing_skills).split(",").map((s: string) => s.trim()).filter(Boolean) : []),
         interviewSkillGaps: interviewSkillGaps || [],
         interviewEvidence: interviewEvidence || []
       };
 
-      const roadmap = await generateCareerRoadmapWithGemini(ai, input);
+      const roadmap = await generateCareerRoadmapWithGemini(ai, normalizedInput);
 
-      // Persist to Supabase if configured and authenticated
+      // Persist per-user in memory and to Supabase if configured and authenticated
       const uid = (req as any).user?.uid;
+      if (uid) {
+        userRoadmapStore.set(uid, {
+          roadmap,
+          metadata: {
+            user_id: uid,
+            job_id: jobId || null,
+            company: companyToUse,
+            role: roleToUse,
+            domain: domainToUse,
+            generated_at: roadmap.generated_at,
+            status: "active"
+          }
+        });
+      }
       if (isSupabaseConfigured && uid && !uid.startsWith("guest")) {
         try {
           const userClient = getUserSupabase(req.headers.authorization);
@@ -1469,11 +1488,30 @@ async function startServer() {
 
       res.json(roadmap);
     } catch (error: any) {
-      if (error instanceof GeminiRateLimitError || checkIsQuotaError(error)) {
-        return res.status(429).json({
-          error: "RATE_LIMITED",
-          message: "Roadmap generation is temporarily unavailable because the AI service is rate limited. Your saved roadmap remains available."
-        });
+      if (normalizedInput) {
+        console.warn("[Roadmap API] Falling back to deterministic roadmap after error:", error?.message || error);
+        const fallbackRoadmap = generateDeterministicCareerRoadmap(
+          normalizedInput,
+          error instanceof GeminiRateLimitError || checkIsQuotaError(error)
+            ? "AI service is currently rate-limited; generated verified domain roadmap."
+            : "AI service encountered an error; generated verified domain roadmap."
+        );
+        const uid = (req as any).user?.uid;
+        if (uid) {
+          userRoadmapStore.set(uid, {
+            roadmap: fallbackRoadmap,
+            metadata: {
+              user_id: uid,
+              job_id: normalizedInput.jobId || null,
+              company: normalizedInput.company,
+              role: normalizedInput.role,
+              domain: normalizedInput.domain,
+              generated_at: fallbackRoadmap.generated_at,
+              status: "active"
+            }
+          });
+        }
+        return res.json(fallbackRoadmap);
       }
 
       console.error("[Roadmap API Error]", error);
@@ -1487,23 +1525,25 @@ async function startServer() {
   app.get("/api/roadmap/latest", authenticate, async (req, res) => {
     try {
       const uid = (req as any).user?.uid;
-      if (!isSupabaseConfigured || !uid || uid.startsWith("guest")) {
-        return res.json({ roadmap: null });
+      if (isSupabaseConfigured && uid && !uid.startsWith("guest")) {
+        const userClient = getUserSupabase(req.headers.authorization);
+        const { data, error } = await userClient
+          .from("career_roadmaps")
+          .select("*")
+          .eq("user_id", uid)
+          .order("generated_at", { ascending: false })
+          .limit(1);
+
+        if (!error && data && data.length > 0) {
+          return res.json({ roadmap: data[0].roadmap_json, metadata: data[0] });
+        }
       }
 
-      const userClient = getUserSupabase(req.headers.authorization);
-      const { data, error } = await userClient
-        .from("career_roadmaps")
-        .select("*")
-        .eq("user_id", uid)
-        .order("generated_at", { ascending: false })
-        .limit(1);
-
-      if (error || !data || data.length === 0) {
-        return res.json({ roadmap: null });
+      const cached = uid ? userRoadmapStore.get(uid) : undefined;
+      if (cached) {
+        return res.json({ roadmap: cached.roadmap, metadata: cached.metadata });
       }
-
-      res.json({ roadmap: data[0].roadmap_json, metadata: data[0] });
+      return res.json({ roadmap: null });
     } catch (err: any) {
       res.json({ roadmap: null });
     }
@@ -1515,6 +1555,21 @@ async function startServer() {
       const { roadmap } = req.body;
       if (!roadmap || !roadmap.company || !roadmap.role) {
         return res.status(400).json({ error: "Invalid roadmap payload" });
+      }
+
+      if (uid) {
+        userRoadmapStore.set(uid, {
+          roadmap,
+          metadata: {
+            user_id: uid,
+            job_id: roadmap.job_id || null,
+            company: roadmap.company,
+            role: roadmap.role,
+            domain: roadmap.domain || "software",
+            generated_at: roadmap.generated_at || new Date().toISOString(),
+            status: "active"
+          }
+        });
       }
 
       if (isSupabaseConfigured && uid && !uid.startsWith("guest")) {
@@ -4209,11 +4264,15 @@ async function verifyExternalServices() {
     // does NOT arm the circuit breaker and break every subsequent request.
     try {
       console.log("[GEMINI API Test] Executing minimal API call...");
-      const response = await ai.models.generateContent({
-        model: GEMINI_PRIMARY_MODEL,
-        contents: "Respond with exact text: OK",
-      });
-      console.log(`[GEMINI API Test] Result: SUCCESS (Response: "${response.text?.trim()}")`);
+      const testModel = GEMINI_PRIMARY_MODEL === "gemini-3.6-flash" ? "gemini-3.5-flash-lite" : GEMINI_PRIMARY_MODEL;
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model: testModel,
+          contents: "Respond with exact text: OK",
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Startup probe timed out after 6s")), 6000))
+      ]);
+      console.log(`[GEMINI API Test] Result: SUCCESS via ${testModel} (Response: "${response.text?.trim()}")`);
     } catch (err: any) {
       const isQuota = checkIsQuotaError(err);
       console.warn(`[GEMINI API Test] Result: ${isQuota ? "QUOTA_EXCEEDED" : "ERROR"} (${err.message || String(err)})`);

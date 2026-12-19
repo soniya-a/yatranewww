@@ -28,6 +28,7 @@ interface CareerRoadmapViewProps {
   savedReports: any[];
   onSelectTab: (tab: string) => void;
   onSelectJob?: (job: any) => void;
+  getAuthContext?: () => Promise<{ uid: string; token: string }>;
 }
 
 export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
@@ -36,7 +37,8 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
   selectedJob,
   savedReports,
   onSelectTab,
-  onSelectJob
+  onSelectJob,
+  getAuthContext: externalGetAuthContext
 }) => {
   const [roadmap, setRoadmap] = useState<CareerIntelligenceRoadmap | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -45,7 +47,12 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
   const [activePhase, setActivePhase] = useState<"0-3" | "3-6" | "6-9">("0-3");
 
   // Derive active context
-  const currentSkills: string[] = candidateProfile?.skills || parseResult?.skills || [];
+  const currentSkills: string[] =
+    Array.isArray(candidateProfile?.skills) && candidateProfile.skills.length > 0
+      ? candidateProfile.skills
+      : Array.isArray(parseResult?.skills)
+      ? parseResult.skills
+      : [];
   const targetCompany: string = selectedJob?.company || parseResult?.matchingCompanies?.[0]?.company || "";
   const targetRole: string = selectedJob?.title || selectedJob?.role || parseResult?.matchingRoles?.[0] || candidateProfile?.primaryRole || "";
   const targetDomain: string = candidateProfile?.domain || "software";
@@ -53,11 +60,19 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
   const missingSkillsFromJob: string[] = selectedJob?.missingSkills || [];
   const matchedSkillsFromJob: string[] = selectedJob?.matchedSkills || [];
 
-  // Helper to get auth context
+  // Helper to get auth context (uses Clerk/App auth from parent when available)
   const getAuthToken = async () => {
+    if (externalGetAuthContext) {
+      try {
+        const ctx = await externalGetAuthContext();
+        if (ctx?.token) {
+          return { uid: ctx.uid || "guest-user-123", token: ctx.token };
+        }
+      } catch (_) {}
+    }
     const { data: { session } } = await supabase.auth.getSession();
     const uid = session?.user?.id || localStorage.getItem("guest_uid") || "guest-user-123";
-    const token = session?.access_token || (() => {
+    const token = session?.access_token || localStorage.getItem("guest_token") || (() => {
       const payload = { user_id: uid };
       const payloadB64 = btoa(JSON.stringify(payload)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
       return `header.${payloadB64}.signature`;
@@ -78,17 +93,24 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
     if (!targetCompany || !targetRole) return;
     const { uid, token } = await getAuthToken();
 
-    // 1. Check local cache first for instant render
+    const matchesCurrentTarget = (r: any) =>
+      r?.company?.toLowerCase() === targetCompany.toLowerCase() &&
+      r?.role?.toLowerCase() === targetRole.toLowerCase();
+
+    // 1. Check local cache first for instant render (scoped to current company + role)
     const cachedKey = getStorageKey(uid, targetCompany, targetRole);
-    const cached = localStorage.getItem(cachedKey) || localStorage.getItem(`latest_career_roadmap_${uid}`);
-    if (cached) {
+    let loadedCached: CareerIntelligenceRoadmap | null = null;
+    for (const raw of [localStorage.getItem(cachedKey), localStorage.getItem(`latest_career_roadmap_${uid}`)]) {
+      if (!raw) continue;
       try {
-        const parsed = JSON.parse(cached);
-        if (parsed.company && parsed.role) {
-          setRoadmap(parsed);
+        const parsed = JSON.parse(raw);
+        if (parsed?.company && parsed?.role && matchesCurrentTarget(parsed)) {
+          loadedCached = parsed;
+          break;
         }
       } catch (_) {}
     }
+    setRoadmap(loadedCached);
 
     // 2. Fetch latest from backend/database
     try {
@@ -97,12 +119,9 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
       });
       if (res.ok) {
         const data = await res.json();
-        if (data && data.roadmap) {
-          // If the saved roadmap matches the target role and company (or none selected yet)
-          if (!roadmap || data.roadmap.company.toLowerCase() === targetCompany.toLowerCase()) {
-            setRoadmap(data.roadmap);
-            localStorage.setItem(cachedKey, JSON.stringify(data.roadmap));
-          }
+        if (data?.roadmap && matchesCurrentTarget(data.roadmap)) {
+          setRoadmap(data.roadmap);
+          localStorage.setItem(cachedKey, JSON.stringify(data.roadmap));
         }
       }
     } catch (e) {
@@ -120,6 +139,9 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
     if (isRegen) setIsRegenerating(true);
     else setIsLoading(true);
     setErrorMessage(null);
+
+    const abortCtrl = new AbortController();
+    const timeoutHandle = setTimeout(() => abortCtrl.abort(), 35000);
 
     try {
       const { uid, token } = await getAuthToken();
@@ -156,8 +178,10 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: abortCtrl.signal
       });
+      clearTimeout(timeoutHandle);
 
       if (res.status === 429) {
         throw new Error("RATE_LIMITED");
@@ -177,7 +201,10 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
       localStorage.setItem(`latest_career_roadmap_${uid}`, JSON.stringify(generated));
 
     } catch (err: any) {
-      if (err.message === "RATE_LIMITED") {
+      clearTimeout(timeoutHandle);
+      if (err?.name === "AbortError") {
+        setErrorMessage("Roadmap generation timed out. Please try again.");
+      } else if (err.message === "RATE_LIMITED") {
         setErrorMessage(
           "Roadmap generation is temporarily unavailable because the AI service is rate limited. Your saved roadmap remains available."
         );
@@ -300,6 +327,19 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
                 <span className="text-xs text-slate-400 flex items-center gap-1">
                   <Calendar className="w-3.5 h-3.5" />
                   Last Updated: {new Date(roadmap.generated_at).toLocaleDateString()}
+                </span>
+              )}
+              {roadmap?.source_metadata?.generation_mode && (
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                    roadmap.source_metadata.generation_mode === "gemini"
+                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      : "bg-slate-100 text-slate-600 border border-slate-200"
+                  }`}
+                >
+                  {roadmap.source_metadata.generation_mode === "gemini"
+                    ? `AI Generated (${roadmap.source_metadata.model})`
+                    : "Verified Domain Engine"}
                 </span>
               )}
             </div>

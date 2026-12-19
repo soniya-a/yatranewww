@@ -1851,6 +1851,10 @@ export default function Home() {
                   setSelectedCompany(job.company);
                   setSelectedRole(job.title || job.role);
                 }}
+                getAuthContext={async () => {
+                  const ctx = await getAuthContext();
+                  return { uid: ctx.uid, token: ctx.token };
+                }}
               />
             </motion.div>
           )}

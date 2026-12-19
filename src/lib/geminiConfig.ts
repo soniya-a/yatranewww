@@ -22,6 +22,48 @@ export const GEMINI_PRIMARY_MODEL: string = (() => {
   return 'gemini-3.6-flash';
 })();
 
+// Ordered fallback models when primary model is rate-limited, unavailable (503), or retired (404)
+export const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+] as const;
+
+export function getGeminiModelChain(preferredModel?: string): string[] {
+  const candidates = [preferredModel || GEMINI_PRIMARY_MODEL, ...GEMINI_FALLBACK_MODELS];
+  const seen = new Set<string>();
+  const chain: string[] = [];
+  for (const model of candidates) {
+    const clean = (model || '').trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      chain.push(clean);
+    }
+  }
+  return chain;
+}
+
+export function supportsThinkingBudgetZero(model: string): boolean {
+  // gemini-3.5-flash-lite rejects thinkingConfig.thinkingBudget=0 with 400 INVALID_ARGUMENT
+  return !model.toLowerCase().includes('3.5-flash-lite');
+}
+
+export function isGeminiAuthError(error: any): boolean {
+  if (!error) return false;
+  const status = error.status || error.code || error.response?.status;
+  if (status === 401 || status === 403) return true;
+  const msg = (error.message || '').toString().toLowerCase();
+  const errorStr = (typeof error === 'object' ? JSON.stringify(error) : String(error)).toLowerCase();
+  return (
+    msg.includes('api key not valid') ||
+    msg.includes('api_key_invalid') ||
+    msg.includes('permission_denied') ||
+    msg.includes('permission denied') ||
+    errorStr.includes('api_key_invalid') ||
+    errorStr.includes('api key not valid') ||
+    errorStr.includes('permission_denied')
+  );
+}
+
 // Real-time bidirectional live audio model
 export const GEMINI_LIVE_AUDIO_MODEL = 'models/gemini-2.5-flash-native-audio-latest';
 

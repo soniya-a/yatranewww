@@ -73,6 +73,8 @@ export interface CareerIntelligenceRoadmap {
     primary_sources_count: number;
     verified_urls_count: number;
     model: string;
+    generation_mode?: "gemini" | "deterministic_fallback";
+    fallback_reason?: string;
   };
 
   status?: string;
