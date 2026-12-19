@@ -280,6 +280,18 @@ export const CanonicalQuestionCard: React.FC<CanonicalQuestionCardProps> = ({
             RESUME BASED
           </span>
         );
+      case 'ESCO_DERIVED':
+        return (
+          <span className="px-2.5 py-1 rounded-md bg-teal-50 text-teal-700 border border-teal-200/90 font-bold text-xs uppercase tracking-wider">
+            ESCO DATASET
+          </span>
+        );
+      case 'QUESTION_BANK':
+        return (
+          <span className="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/90 font-bold text-xs uppercase tracking-wider">
+            CURATED QUESTION BANK
+          </span>
+        );
       default:
         return (
           <span className="px-2.5 py-1 rounded-md bg-amber-50 text-amber-700 border border-amber-200/90 font-bold text-xs uppercase tracking-wider">

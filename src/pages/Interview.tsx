@@ -2219,6 +2219,10 @@ export default function Interview() {
                   ? 'bg-purple-950/70 border-purple-500/60 text-purple-300'
                   : questions[currentQuestionIndex].category === 'OFFICIAL_DERIVED'
                   ? 'bg-blue-950/70 border-blue-500/60 text-blue-300'
+                  : questions[currentQuestionIndex].category === 'ESCO_DERIVED'
+                  ? 'bg-teal-950/70 border-teal-500/60 text-teal-300'
+                  : questions[currentQuestionIndex].category === 'QUESTION_BANK'
+                  ? 'bg-indigo-950/70 border-indigo-500/60 text-indigo-300'
                   : 'bg-amber-950/70 border-amber-500/60 text-amber-300'
               }`}>
                 {questions[currentQuestionIndex].category === 'REPORTED'
@@ -2227,6 +2231,10 @@ export default function Interview() {
                   ? 'VERIFIED RESUME CLAIM'
                   : questions[currentQuestionIndex].category === 'OFFICIAL_DERIVED'
                   ? 'OFFICIAL PREP GUIDE'
+                  : questions[currentQuestionIndex].category === 'ESCO_DERIVED'
+                  ? 'ESCO DATASET'
+                  : questions[currentQuestionIndex].category === 'QUESTION_BANK'
+                  ? 'CURATED QUESTION BANK'
                   : 'AI PREDICTED (JD & ROLE)'}
               </span>
             )}

@@ -6,7 +6,10 @@ export type QuestionCategory =
   | 'REPORTED'
   | 'OFFICIAL_DERIVED'
   | 'RESUME_BASED'
-  | 'AI_PREDICTED';
+  | 'AI_PREDICTED'
+  | 'COMPANY_REPORTED'
+  | 'ESCO_DERIVED'
+  | 'QUESTION_BANK';
 
 export type InterviewRoundName =
   | 'Aptitude & Logical Reasoning'
@@ -159,6 +162,11 @@ export interface CanonicalInterviewQuestion {
   source?: ReportedQuestionSource | OfficialDerivedSource | null;
   resume_metadata?: ResumeBasedMetadata | null;
   prediction_metadata?: AIPredictedMetadata | null;
+  esco_concept_uri?: string;
+  esco_skill?: string;
+  esco_occupation?: string;
+  bank_name?: string;
+  source_category?: QuestionCategory;
 
   // Question execution metadata for interviewers
   what_we_look_for?: string;
@@ -209,6 +217,7 @@ export interface DetectedRound {
 // ── CANONICAL PERSISTED INTERVIEW QUESTION SET ─────────────────────────────────
 export interface InterviewQuestionSet {
   set_id: string;            // e.g. "SET_TCS_SE_1740000000"
+  user_id?: string;
   company: string;
   role: string;
   job_description?: string | null;
@@ -270,13 +279,18 @@ export const CanonicalQuestionSchema = z.object({
   company: z.string(),
   role: z.string(),
   round: z.string(),
-  category: z.enum(['REPORTED', 'OFFICIAL_DERIVED', 'RESUME_BASED', 'AI_PREDICTED']),
+  category: z.enum(['REPORTED', 'OFFICIAL_DERIVED', 'RESUME_BASED', 'AI_PREDICTED', 'COMPANY_REPORTED', 'ESCO_DERIVED', 'QUESTION_BANK']),
   confidence: z.enum(['high', 'medium', 'low']).default('medium'),
   freshness: z.string().optional(),
   relevance_score: z.number().min(0).max(100).default(85),
   source: z.union([ReportedSourceSchema, OfficialDerivedSourceSchema]).nullable().optional(),
   resume_metadata: ResumeBasedMetadataSchema.nullable().optional(),
   prediction_metadata: AIPredictedMetadataSchema.nullable().optional(),
+  esco_concept_uri: z.string().optional(),
+  esco_skill: z.string().optional(),
+  esco_occupation: z.string().optional(),
+  bank_name: z.string().optional(),
+  source_category: z.string().optional(),
   what_we_look_for: z.string().optional(),
   follow_up_hint: z.string().optional(),
   expected_depth: z.enum(['junior', 'mid', 'senior']).default('junior'),

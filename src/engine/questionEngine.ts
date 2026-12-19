@@ -19,6 +19,8 @@ import {
   calculateTimeFrequencies,
   type NormalizedQuestionRecord
 } from './intelligenceRepository';
+import { getCuratedQuestionsForRound } from './curatedQuestionBank';
+import { deriveEscoQuestions } from './escoRetriever';
 import crypto from 'crypto';
 import type {
   CanonicalInterviewQuestion,
@@ -111,8 +113,85 @@ const GUEST_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface SessionRequestContext {
   requesterUid?: string;
+  isGuest?: boolean;
   sessionToken?: string;
   authToken?: string;
+}
+
+function safeTokenEqual(a?: string, b?: string): boolean {
+  if (!a || !b || typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isAuthenticatedOwnerId(userId?: string): boolean {
+  return Boolean(
+    userId &&
+    userId !== 'guest' &&
+    !userId.startsWith('guest_') &&
+    !userId.startsWith('guest-')
+  );
+}
+
+function isSignedGuestOwnerId(userId?: string): boolean {
+  return Boolean(userId && userId.startsWith('guest_'));
+}
+
+function checkSessionOwnership(
+  session: InterviewSession,
+  context?: SessionRequestContext
+): { authorized: boolean; reason?: string } {
+  if (isAuthenticatedOwnerId(session.user_id)) {
+    if (!context?.requesterUid || context.isGuest || context.requesterUid !== session.user_id) {
+      return {
+        authorized: false,
+        reason: "FORBIDDEN: Access denied. You do not have permission to access this authenticated interview session."
+      };
+    }
+    return { authorized: true };
+  }
+
+  // Guest session (either server-signed guest_<ts>_<hex> or legacy unscoped 'guest')
+  const createdAtMs = new Date(session.created_at || session.updated_at).getTime();
+  if (Number.isFinite(createdAtMs) && Date.now() - createdAtMs > GUEST_SESSION_MAX_AGE_MS) {
+    return {
+      authorized: false,
+      reason: "FORBIDDEN: Guest session credential has expired. Please initiate a new interview session."
+    };
+  }
+
+  if (isSignedGuestOwnerId(session.user_id)) {
+    // Verified HMAC guest token matching the exact guest session owner
+    if (context?.requesterUid && context.requesterUid === session.user_id) {
+      if (context.sessionToken && session.session_token && !safeTokenEqual(session.session_token, context.sessionToken)) {
+        return {
+          authorized: false,
+          reason: "FORBIDDEN: Invalid or mismatched guest session credentials."
+        };
+      }
+      return { authorized: true };
+    }
+    // Direct legacy session-token access only when no conflicting requesterUid is present
+    if (!context?.requesterUid && context?.sessionToken && session.session_token && safeTokenEqual(session.session_token, context.sessionToken)) {
+      return { authorized: true };
+    }
+    return {
+      authorized: false,
+      reason: "FORBIDDEN: Invalid or missing guest session credentials."
+    };
+  }
+
+  // Legacy unscoped guest session: MUST present exact matching session_token (missing token NEVER grants access)
+  if (!context?.sessionToken || !session.session_token || !safeTokenEqual(session.session_token, context.sessionToken)) {
+    return {
+      authorized: false,
+      reason: "FORBIDDEN: Invalid or missing guest session credentials."
+    };
+  }
+
+  return { authorized: true };
 }
 
 /**
@@ -121,31 +200,24 @@ export interface SessionRequestContext {
 export async function saveInterviewSession(
   sessionData: Partial<InterviewSession> & { question_set_id: string },
   context?: SessionRequestContext
-): Promise<InterviewSession & { session_id: string; session_token: string }> {
+): Promise<InterviewSession & { session_id: string }> {
   const sessionId = (sessionData as any).session_id || sessionData.id || `SES_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const existing = sessionsStore.get(sessionId);
 
   // Zero-Trust Ownership Verification on Existing Sessions
   if (existing) {
-    const isAuthedSession = existing.user_id && existing.user_id !== 'guest' && !existing.user_id.startsWith('guest_') && !existing.user_id.startsWith('guest-');
-    if (isAuthedSession) {
-      if (!context?.requesterUid || context.requesterUid !== existing.user_id) {
-        throw new Error("FORBIDDEN: Access denied. Cannot modify another authenticated candidate's interview session.");
-      }
-    } else {
-      if (!context?.sessionToken || !existing.session_token || existing.session_token !== context.sessionToken) {
-        throw new Error("FORBIDDEN: Access denied. Invalid guest session credential.");
-      }
-      const createdAtMs = new Date(existing.created_at || existing.updated_at).getTime();
-      if (Date.now() - createdAtMs > GUEST_SESSION_MAX_AGE_MS) {
-        throw new Error("FORBIDDEN: Guest session token has expired. Please initiate a new interview session.");
-      }
+    const access = checkSessionOwnership(existing, context);
+    if (!access.authorized) {
+      throw new Error(access.reason || "FORBIDDEN: Access denied.");
     }
+  } else if (!context?.requesterUid) {
+    throw new Error("FORBIDDEN: Verified authentication context is required to create an interview session.");
   }
 
-  // Generate or preserve high-entropy cryptographic session token (64-character hex)
-  const sessionToken = sessionData.session_token || existing?.session_token || crypto.randomBytes(32).toString('hex');
-  const userId = sessionData.user_id || existing?.user_id || (context?.requesterUid || 'guest');
+  // Always generate/preserve server-side high-entropy token (never accept client-chosen session_token)
+  const sessionToken = existing?.session_token || crypto.randomBytes(32).toString('hex');
+  // Derive owner strictly from existing owner or verified auth context (never trust req.body.user_id)
+  const userId = existing?.user_id || context!.requesterUid!;
 
   const session: InterviewSession = {
     id: sessionId,
@@ -159,8 +231,8 @@ export async function saveInterviewSession(
     answers: { ...(existing?.answers || {}), ...(sessionData.answers || {}) },
     is_completed: sessionData.is_completed !== undefined ? sessionData.is_completed : (existing?.is_completed || false),
     interview_mode: sessionData.interview_mode || existing?.interview_mode || 'normal',
-    created_at: sessionData.created_at || existing?.created_at || new Date().toISOString(),
-    updated_at: sessionData.updated_at || new Date().toISOString(),
+    created_at: existing?.created_at || new Date().toISOString(),
+    updated_at: new Date().toISOString(),
   };
 
   persistLocalSession(session);
@@ -187,7 +259,8 @@ export async function saveInterviewSession(
     }
   }
 
-  return { ...session, session_id: session.id, session_token: sessionToken };
+  const { session_token: _redacted, ...safeSession } = session;
+  return { ...safeSession, session_id: session.id };
 }
 
 /**
@@ -217,23 +290,13 @@ export async function getInterviewSession(
 
   if (!s) return null;
 
-  // Verify ownership
-  const isAuthedSession = s.user_id && s.user_id !== 'guest' && !s.user_id.startsWith('guest_') && !s.user_id.startsWith('guest-');
-  if (isAuthedSession) {
-    if (!context?.requesterUid || context.requesterUid !== s.user_id) {
-      throw new Error("FORBIDDEN: You do not have permission to view this authenticated interview session.");
-    }
-  } else {
-    if (!context?.sessionToken || !s.session_token || s.session_token !== context.sessionToken) {
-      throw new Error("FORBIDDEN: Invalid or mismatched guest session credentials.");
-    }
-    const createdAtMs = new Date(s.created_at || s.updated_at).getTime();
-    if (Date.now() - createdAtMs > GUEST_SESSION_MAX_AGE_MS) {
-      throw new Error("FORBIDDEN: Guest session token has expired. Please initiate a new interview session.");
-    }
+  const access = checkSessionOwnership(s, context);
+  if (!access.authorized) {
+    throw new Error(access.reason || "FORBIDDEN: Access denied.");
   }
 
-  return { ...s, session_id: s.id };
+  const { session_token: _redacted, ...safeSession } = s;
+  return { ...safeSession, session_id: s.id };
 }
 
 /**
@@ -265,24 +328,23 @@ export async function getSessionByQuestionSet(
     } catch (e) {}
   }
 
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime());
+
+  let lastForbiddenReason: string | undefined;
   for (const s of candidates) {
-    const isAuthedSession = s.user_id && s.user_id !== 'guest' && !s.user_id.startsWith('guest_') && !s.user_id.startsWith('guest-');
-    if (isAuthedSession) {
-      if (context?.requesterUid && context.requesterUid === s.user_id) {
-        return { ...s, session_id: s.id };
-      }
-    } else {
-      if (!context?.sessionToken || s.session_token === context.sessionToken) {
-        const createdAtMs = new Date(s.created_at || s.updated_at).getTime();
-        if (Date.now() - createdAtMs > GUEST_SESSION_MAX_AGE_MS) {
-          throw new Error("FORBIDDEN: Guest session token has expired. Please initiate a new interview session.");
-        }
-        return { ...s, session_id: s.id };
-      }
+    const access = checkSessionOwnership(s, context);
+    if (access.authorized) {
+      const { session_token: _redacted, ...safeSession } = s;
+      return { ...safeSession, session_id: s.id };
+    }
+    if (access.reason) {
+      lastForbiddenReason = access.reason;
     }
   }
 
-  return null;
+  throw new Error(lastForbiddenReason || "FORBIDDEN: Access denied. Invalid or missing session credentials.");
 }
 
 
@@ -307,6 +369,7 @@ export async function getCanonicalQuestionSet(setId: string): Promise<InterviewQ
       if (data && !error) {
         const set: InterviewQuestionSet = {
           set_id: data.set_id,
+          user_id: data.user_id || undefined,
           company: data.company,
           role: data.role,
           job_description: data.job_description,
@@ -1593,6 +1656,325 @@ function deduplicateAndOrderQuestions(
   }));
 }
 
+/**
+ * Generates a slice of exactly `targetCount` questions for a specific round
+ * following the 4-source traceable provenance:
+ * 1. COMPANY_REPORTED (real candidate reports)
+ * 2. ESCO_DERIVED (PostgreSQL ESCO dataset skills & occupations)
+ * 3. QUESTION_BANK (Curated question bank)
+ * 4. AI_PREDICTED (Gemini output, strictly capped at global <= 5 limit)
+ */
+async function generateRoundQuestionSlice(params: {
+  company: string;
+  role: string;
+  targetRound: string;
+  roundOrder: number;
+  startIdNum: number;
+  targetCount: number;
+  resolvedBranchLabel: string;
+  primaryDomain: PrimaryJobDomain;
+  jd?: string | null;
+  candidateSkills?: string | null;
+  parsedResume?: any;
+  resumeClaims: ReturnType<typeof extractResumeClaims>;
+  hasRealResumeClaims: boolean;
+  seenTexts: Set<string>;
+  totalGeminiUsed: { count: number };
+  maxGeminiAllowed: number;
+}): Promise<CanonicalInterviewQuestion[]> {
+  const {
+    company,
+    role,
+    targetRound,
+    roundOrder,
+    startIdNum,
+    targetCount,
+    resolvedBranchLabel,
+    primaryDomain,
+    jd,
+    candidateSkills,
+    parsedResume,
+    resumeClaims,
+    hasRealResumeClaims,
+    seenTexts,
+    totalGeminiUsed,
+    maxGeminiAllowed
+  } = params;
+
+  const roundQuestions: CanonicalInterviewQuestion[] = [];
+
+  // Helper to deduplicate questions
+  const addIfUnique = (q: CanonicalInterviewQuestion): boolean => {
+    const norm = (q.question_text || '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+    if (!norm || seenTexts.has(norm)) return false;
+    seenTexts.add(norm);
+    roundQuestions.push(q);
+    return true;
+  };
+
+  // ── Source 1: COMPANY_REPORTED (Actual verified public candidate experiences) ──
+  const verified = await getVerifiedQuestionsForRound(company, role, targetRound);
+  for (const vq of verified) {
+    if (roundQuestions.length >= 6) break;
+    const primaryEv = vq.evidence && vq.evidence[0];
+    const distinctCount = calculateIndependentReportsCount(vq.evidence);
+    const timeFreqs = calculateTimeFrequencies(vq.evidence);
+    const dynFreshness = calculateFreshness(primaryEv?.published_date || null);
+    const verifiedCat: QuestionCategory = distinctCount > 0 ? 'REPORTED' : 'QUESTION_BANK';
+
+    const codingMeta = evaluateQuestionCodingRequirement(vq.problem_statement, targetRound, primaryDomain);
+
+    addIfUnique({
+      question_id: 'Q_TEMP',
+      canonical_title: vq.canonical_title,
+      question_text: vq.problem_statement,
+      company,
+      role,
+      branch: resolvedBranchLabel,
+      round: targetRound,
+      category: verifiedCat,
+      confidence: 'high',
+      freshness: dynFreshness,
+      relevance_score: Math.max(75, 98 - roundQuestions.length * 2),
+      requires_coding: codingMeta.requires_coding,
+      coding_language: codingMeta.coding_language,
+      difficulty: vq.difficulty,
+      what_we_look_for: vq.what_we_look_for || `Core ${resolvedBranchLabel} engineering principles for ${role}`,
+      follow_up_hint: vq.follow_up_hint,
+      expected_depth: vq.expected_depth || 'junior',
+      time_limit_seconds: vq.time_limit_seconds || 150,
+      evidence_list: vq.evidence || [],
+      independent_reports_count: distinctCount,
+      frequency_3m: timeFreqs.frequency3m,
+      frequency_6m: timeFreqs.frequency6m,
+      source: primaryEv ? {
+        platform: primaryEv.platform,
+        url: primaryEv.url,
+        title: primaryEv.title,
+        published_date: primaryEv.published_date || null,
+        interview_date: primaryEv.interview_date || null,
+        location: primaryEv.location || null,
+        candidate_type: primaryEv.candidate_type || null,
+        evidence_summary: primaryEv.excerpt || ''
+      } : null,
+      aptitude_options: vq.aptitude_options,
+      correct_answer: vq.correct_answer,
+      explanation: vq.explanation,
+      constraints: vq.constraints,
+      examples: vq.examples,
+      expected_complexity: vq.expected_complexity,
+      expected_points: vq.expected_points,
+      scoring_rubric: vq.scoring_rubric,
+      behavioral_criteria: vq.behavioral_criteria,
+      discussion_context: vq.discussion_context,
+      key_perspectives: vq.key_perspectives
+    });
+  }
+
+  // ── Source 2: ESCO_DERIVED (Live PostgreSQL ESCO occupations & skills) ────────
+  // Prioritize ESCO derivation for Coding/Technical (Round 3) and Project/Resume (Round 5)
+  if (roundOrder === 3 || roundOrder === 5 || /technical|coding|project|resume/i.test(targetRound)) {
+    const escoQuestions = await deriveEscoQuestions({
+      company,
+      role,
+      candidateSkills,
+      targetRound,
+      limit: 5
+    });
+    for (const eq of escoQuestions) {
+      if (roundQuestions.length >= targetCount) break;
+      const codingMeta = evaluateQuestionCodingRequirement(eq.question_text, targetRound, primaryDomain);
+      addIfUnique({
+        ...eq,
+        branch: resolvedBranchLabel,
+        requires_coding: codingMeta.requires_coding,
+        coding_language: codingMeta.coding_language
+      });
+    }
+  }
+
+  // ── Source 2.5: RESUME_BASED (If candidate provided real resume projects) ────
+  if (roundOrder === 5 && hasRealResumeClaims) {
+    const resumeQuestions = generateResumeBasedQuestions(company, role, resumeClaims, targetRound, primaryDomain, jd);
+    for (const rq of resumeQuestions.slice(0, 2)) {
+      if (roundQuestions.length >= targetCount) break;
+      addIfUnique({
+        ...rq,
+        question_id: 'Q_TEMP',
+        company,
+        role,
+        branch: resolvedBranchLabel,
+        category: 'QUESTION_BANK',
+        bank_name: 'RESUME_PROJECT_INTELLIGENCE',
+        confidence: 'high',
+        freshness: '0-30_days',
+        relevance_score: 95
+      });
+    }
+  }
+
+  // ── Source 3: QUESTION_BANK (Domain-aware: non-software Round 3/5 use branch bank first) ──
+  const isNonSoftwareTechnicalRound =
+    (roundOrder === 3 || roundOrder === 5) &&
+    primaryDomain !== 'software' &&
+    primaryDomain !== 'aiml';
+
+  if (isNonSoftwareTechnicalRound) {
+    const domainPool = getDomainPracticePool(company, role, jd, candidateSkills, parsedResume);
+    for (const dq of domainPool) {
+      if (roundQuestions.length >= targetCount) break;
+      const isHrItem = /\bhr\b|\bsafety\b|\bbehavioral\b/i.test(dq.round);
+      if (roundOrder === 3 && isHrItem) continue;
+      const codingMeta = evaluateQuestionCodingRequirement(dq.text, targetRound, primaryDomain, dq.requires_coding);
+      addIfUnique({
+        question_id: 'Q_TEMP',
+        canonical_title: `${resolvedBranchLabel}: ${dq.round}`,
+        question_text: dq.text,
+        company,
+        role,
+        branch: resolvedBranchLabel,
+        round: targetRound,
+        category: 'QUESTION_BANK',
+        bank_name: `YATRA_${primaryDomain.toUpperCase()}_BANK`,
+        confidence: 'high',
+        freshness: '0-30_days',
+        relevance_score: 92,
+        what_we_look_for: dq.what_we_look_for,
+        follow_up_hint: dq.hint,
+        expected_depth: 'junior',
+        time_limit_seconds: 180,
+        requires_coding: codingMeta.requires_coding,
+        coding_language: dq.coding_language || codingMeta.coding_language,
+      });
+    }
+  }
+
+  const curatedBank = getCuratedQuestionsForRound(targetRound);
+  if (!isNonSoftwareTechnicalRound) {
+    for (const cq of curatedBank) {
+      if (roundQuestions.length >= targetCount) break;
+      const codingMeta = evaluateQuestionCodingRequirement(cq.question_text, targetRound, primaryDomain, cq.requires_coding);
+      addIfUnique({
+        ...cq,
+        question_id: 'Q_TEMP',
+        company,
+        role,
+        branch: resolvedBranchLabel,
+        round: targetRound,
+        category: 'QUESTION_BANK',
+        bank_name: 'YATRA_CURATED_BANK',
+        requires_coding: codingMeta.requires_coding,
+        coding_language: cq.coding_language || codingMeta.coding_language
+      });
+    }
+  }
+
+  // ── Source 4: AI_PREDICTED (Gemini: strictly capped at global <= 5 limit) ─────
+  if (roundQuestions.length < targetCount && totalGeminiUsed.count < maxGeminiAllowed) {
+    const needed = Math.min(targetCount - roundQuestions.length, maxGeminiAllowed - totalGeminiUsed.count);
+    if (needed > 0) {
+      const { questions: aiQuestions } = await generateAIPredictedQuestions(
+        company,
+        role,
+        jd,
+        resumeClaims,
+        targetRound,
+        primaryDomain
+      );
+
+      for (const aiQ of aiQuestions) {
+        if (roundQuestions.length >= targetCount || totalGeminiUsed.count >= maxGeminiAllowed) break;
+        const codingMeta = evaluateQuestionCodingRequirement(aiQ.question_text, targetRound, primaryDomain);
+        const added = addIfUnique({
+          ...aiQ,
+          question_id: 'Q_TEMP',
+          company,
+          role,
+          branch: resolvedBranchLabel,
+          round: targetRound,
+          category: 'AI_PREDICTED',
+          requires_coding: codingMeta.requires_coding,
+          coding_language: codingMeta.coding_language,
+          prediction_metadata: {
+            reason_generated: `Supplementary practice question generated for ${company} ${role} (${targetRound})`,
+            inputs_used: [`Company: ${company}`, `Role: ${role}`, `Round: ${targetRound}`],
+            prediction_confidence: 'high'
+          }
+        });
+        if (added) {
+          totalGeminiUsed.count++;
+        }
+      }
+    }
+  }
+
+  // ── Fallback Fill from Domain/Curated Bank if Still Under targetCount ───────
+  const domainFallbackPool = isNonSoftwareTechnicalRound
+    ? getDomainPracticePool(company, role, jd, candidateSkills, parsedResume)
+    : [];
+  let fallbackIdx = 0;
+  let guard = 0;
+  while (roundQuestions.length < targetCount && guard < 30) {
+    guard++;
+    if (isNonSoftwareTechnicalRound && domainFallbackPool.length > 0) {
+      const dq = domainFallbackPool[fallbackIdx % domainFallbackPool.length];
+      fallbackIdx++;
+      const variantSuffix = ` (Apply ${company} ${role} standards, calculations, and failure analysis)`;
+      const qText = `${dq.text}${variantSuffix}`;
+      const codingMeta = evaluateQuestionCodingRequirement(qText, targetRound, primaryDomain, dq.requires_coding);
+      addIfUnique({
+        question_id: 'Q_TEMP',
+        canonical_title: `${resolvedBranchLabel}: ${dq.round} [Practice]`,
+        question_text: qText,
+        company,
+        role,
+        branch: resolvedBranchLabel,
+        round: targetRound,
+        category: 'QUESTION_BANK',
+        bank_name: `YATRA_${primaryDomain.toUpperCase()}_BANK`,
+        confidence: 'high',
+        freshness: '0-30_days',
+        relevance_score: 88,
+        what_we_look_for: dq.what_we_look_for,
+        follow_up_hint: dq.hint,
+        expected_depth: 'junior',
+        time_limit_seconds: 180,
+        requires_coding: codingMeta.requires_coding,
+        coding_language: dq.coding_language || codingMeta.coding_language,
+      });
+    } else if (curatedBank.length > 0) {
+      const cq = curatedBank[fallbackIdx % curatedBank.length];
+      fallbackIdx++;
+      const variantSuffix = ` (Contextualized for ${company} ${role} engineering standards)`;
+      const qText = `${cq.question_text}${variantSuffix}`;
+      const codingMeta = evaluateQuestionCodingRequirement(qText, targetRound, primaryDomain, cq.requires_coding);
+      addIfUnique({
+        ...cq,
+        question_id: 'Q_TEMP',
+        canonical_title: `${cq.canonical_title} [Practice]`,
+        question_text: qText,
+        company,
+        role,
+        branch: resolvedBranchLabel,
+        round: targetRound,
+        category: 'QUESTION_BANK',
+        bank_name: 'YATRA_CURATED_BANK',
+        requires_coding: codingMeta.requires_coding,
+        coding_language: cq.coding_language || codingMeta.coding_language
+      });
+    } else {
+      break;
+    }
+  }
+
+  // Format final slice with stable sequential IDs
+  return roundQuestions.slice(0, targetCount).map((q, idx) => ({
+    ...q,
+    question_id: `Q${String(startIdNum + idx).padStart(3, '0')}`,
+    slot_number: idx + 1,
+    question: q.question_text
+  }));
+}
 
 /**
  * MAIN ORCHESTRATION: Generate Canonical Interview Question Set
@@ -1616,466 +1998,150 @@ export async function generateCanonicalQuestionSet(
   const primaryDomain = resolveJobPrimaryDomain(role, jd, input.parsedResume, input.candidateSkills);
   const resolvedBranchLabel = input.branch || mapDomainToBranchLabel(primaryDomain);
   const dbRounds = await getCompanyInterviewRounds(company, role, jd, input.parsedResume);
-  const detectedRounds: DetectedRound[] = dbRounds.map(r => ({
-    round_name: r.round_name,
-    description: r.description || '',
-    evidence: r.evidence_summary || '',
-    confidence: 'high' as ConfidenceLevel,
-    order: r.round_order
-  }));
 
-  // Target Round: use provided roundName or default to primary technical round
-  const targetRound = input.roundName || (detectedRounds[0]?.round_name) || 'Domain-Specific Technical';
+  const CANONICAL_5_ROUNDS: DetectedRound[] = [
+    {
+      round_name: 'Group Discussion',
+      order: 1,
+      description: 'Group Discussion & Collaborative Debate: Analysis of socio-technical trade-offs, technological transitions, and ethical dilemmas.',
+      evidence: 'Standard campus placement round 1 evaluation framework',
+      confidence: 'high'
+    },
+    {
+      round_name: 'Aptitude & Logical Reasoning',
+      order: 2,
+      description: 'Cognitive & Quantitative Aptitude: Numerical computation, logical deduction, and verbal reasoning with detailed step-by-step solutions.',
+      evidence: 'Standard corporate placement screening framework (e.g. NQT, AMCAT, eLitmus)',
+      confidence: 'high'
+    },
+    {
+      round_name: 'Coding / Technical',
+      order: 3,
+      description: 'Core Technical & Coding DSA: Data structures, algorithms, domain engineering principles, time/space complexity analysis.',
+      evidence: 'Company technical interview benchmark reports',
+      confidence: 'high'
+    },
+    {
+      round_name: 'HR & Behavioral',
+      order: 4,
+      description: 'Behavioral & Leadership Evaluation: STAR framework, conflict resolution, accountability, and cultural alignment.',
+      evidence: 'Corporate HR and culture fit debriefs',
+      confidence: 'high'
+    },
+    {
+      round_name: 'Project & Resume Deep Dive',
+      order: 5,
+      description: 'Project Architecture & Skill Gap Deep Dive: Candidate project exploration, system trade-offs, and ESCO-derived competencies.',
+      evidence: 'Engineering manager and architectural review round',
+      confidence: 'high'
+    }
+  ];
 
-  // ── Step 2: Extract Verified Resume Claims (Strictly Filtered to Selected Job Domain) ────
+  // ── Step 2: Extract Verified Resume Claims ─────────────────────────────────
   const resumeClaims = extractResumeClaims(input.parsedResume, input.candidateSkills || undefined);
   const hasRealResumeClaims = Boolean(
     input.parsedResume &&
     (resumeClaims.projects.length > 0 || (resumeClaims.skills.length > 0 && input.parsedResume.skills))
   );
-  const resumeRoundName = detectedRounds.find(r => /project|deep dive/i.test(r.round_name))?.round_name || targetRound;
-  const resumeQuestions = hasRealResumeClaims
-    ? generateResumeBasedQuestions(company, role, resumeClaims, resumeRoundName, primaryDomain, jd)
-    : [];
-  const { questions: predictedQuestions, isGeminiGenerated } = await generateAIPredictedQuestions(
-    company,
-    role,
-    jd,
-    resumeClaims,
-    targetRound,
-    primaryDomain
-  );
-
-  // ── Step 3: Query Normalized Intelligence Repository (Round-Aware) ────────
-  let repoQuestions: NormalizedQuestionRecord[] = [];
-  if (input.roundName) {
-    repoQuestions = await getVerifiedQuestionsForRound(company, role, targetRound);
-  } else {
-    // Collect across all detected rounds for the complete placement interview set
-    for (const r of detectedRounds) {
-      const rq = await getVerifiedQuestionsForRound(company, role, r.round_name);
-      for (const q of rq) {
-        if (!repoQuestions.some(existing => existing.id === q.id || existing.canonical_title === q.canonical_title)) {
-          repoQuestions.push(q);
-        }
-      }
-    }
-  }
 
   let canonicalQuestions: CanonicalInterviewQuestion[] = [];
-  let provider: 'gemini_grounded' | 'verified_offline_engine' = isGeminiGenerated ? 'gemini_grounded' : 'verified_offline_engine';
+  let provider: 'gemini_grounded' | 'verified_offline_engine' = 'verified_offline_engine';
+  const seenTexts = new Set<string>();
+  const totalGeminiUsed = { count: 0 };
+  const MAX_GEMINI_ALLOWED = 5; // STRICT RULE: Gemini output capped at a maximum of 5 questions across the entire 50-question set
 
-  if (repoQuestions.length > 0) {
-    // ── Step 4A: 10-Slot Allocation Algorithm (Evidence-Backed) ──────────────
-    // Target distribution per round:
-    // Slots 1 to 6: Up to 6 actual candidate-reported questions (REPORTED)
-    // Slots 7 to 8: Up to 2 officially derived practice questions (OFFICIAL_DERIVED)
-    // Slots 9 to 10: 2 candidate-specific / AI questions (RESUME_BASED / AI_PREDICTED)
-    // Exactly 10 questions total. Never fabricate REPORTED tags.
+  // If a single specific round was requested via input.roundName:
+  if (input.roundName) {
+    const targetRound = input.roundName;
+    const detectedRounds: DetectedRound[] = dbRounds.map(r => ({
+      round_name: r.round_name,
+      description: r.description || '',
+      evidence: r.evidence_summary || '',
+      confidence: 'high' as ConfidenceLevel,
+      order: r.round_order
+    }));
 
-    const reportedPool = repoQuestions.filter(q => q.category === 'REPORTED');
-    const officialPool = repoQuestions.filter(q => q.category === 'OFFICIAL_DERIVED');
-
-    const slotItems: Array<{
-      canonical_title: string;
-      question_text: string;
-      category: QuestionCategory;
-      round: string;
-      difficulty?: string;
-      what_we_look_for: string;
-      follow_up_hint: string;
-      expected_depth?: 'junior' | 'mid' | 'senior';
-      time_limit_seconds?: number;
-      evidence_list?: any[];
-      independent_reports_count?: number;
-      frequency_3m?: number;
-      frequency_6m?: number;
-      source?: any;
-      freshness?: string;
-      resume_metadata?: any;
-      prediction_metadata?: any;
-      // ── Round-specific assessment fields ──────────────────────────────────
-      aptitude_options?: string[];
-      correct_answer?: string;
-      explanation?: string;
-      constraints?: string[];
-      examples?: Array<{ input: string; output: string; explanation?: string }>;
-      expected_complexity?: { time: string; space: string };
-      expected_points?: string[];
-      scoring_rubric?: Array<{ criterion: string; weight: number; description: string }> | string;
-      behavioral_criteria?: {
-        competency?: string;
-        positive_indicators?: string[];
-        negative_indicators?: string[];
-      };
-      discussion_context?: string;
-      key_perspectives?: string[];
-    }> = [];
-
-    // Slots 1-6: Take up to 6 REPORTED questions
-    const reportedToTake = reportedPool.slice(0, 6);
-    reportedToTake.forEach(q => {
-      const primaryEv = q.evidence && q.evidence[0];
-      const distinctCount = calculateIndependentReportsCount(q.evidence);
-      const timeFreqs = calculateTimeFrequencies(q.evidence);
-      const dynFreshness = calculateFreshness(primaryEv?.published_date || null);
-      
-      // Strict Integrity Gate: Downgrade from REPORTED if no verified distinct reports exist
-      const verifiedCategory: QuestionCategory = distinctCount > 0 ? 'REPORTED' : 'AI_PREDICTED';
-
-      slotItems.push({
-        canonical_title: q.canonical_title,
-        question_text: q.problem_statement,
-        category: verifiedCategory,
-        round: q.round_type || targetRound,
-        difficulty: q.difficulty,
-        what_we_look_for: q.what_we_look_for,
-        follow_up_hint: q.follow_up_hint,
-        expected_depth: q.expected_depth,
-        time_limit_seconds: q.time_limit_seconds,
-        evidence_list: q.evidence,
-        independent_reports_count: distinctCount,
-        frequency_3m: timeFreqs.frequency3m,
-        frequency_6m: timeFreqs.frequency6m,
-        freshness: dynFreshness,
-        source: primaryEv ? {
-          platform: primaryEv.platform,
-          url: primaryEv.url,
-          title: primaryEv.title,
-          published_date: primaryEv.published_date || null,
-          interview_date: primaryEv.interview_date || null,
-          location: primaryEv.location || null,
-          candidate_type: primaryEv.candidate_type || null,
-          evidence_summary: primaryEv.excerpt || ''
-        } : null,
-        // Round-specific assessment fields
-        aptitude_options: q.aptitude_options,
-        correct_answer: q.correct_answer,
-        explanation: q.explanation,
-        constraints: q.constraints,
-        examples: q.examples,
-        expected_complexity: q.expected_complexity,
-        expected_points: q.expected_points,
-        scoring_rubric: q.scoring_rubric,
-        behavioral_criteria: q.behavioral_criteria,
-        discussion_context: q.discussion_context,
-        key_perspectives: q.key_perspectives,
-      });
+    // Generate single-round 10 questions
+    const roundQuestions = await generateRoundQuestionSlice({
+      company,
+      role,
+      targetRound,
+      roundOrder: 1,
+      startIdNum: 1,
+      targetCount: 10,
+      resolvedBranchLabel,
+      primaryDomain,
+      jd,
+      candidateSkills: input.candidateSkills,
+      parsedResume: input.parsedResume,
+      resumeClaims,
+      hasRealResumeClaims,
+      seenTexts,
+      totalGeminiUsed,
+      maxGeminiAllowed: MAX_GEMINI_ALLOWED
     });
 
-    // Slots 7-8: Take up to 2 OFFICIAL_DERIVED questions
-    const officialToTake = officialPool.slice(0, 2);
-    officialToTake.forEach(q => {
-      const primaryEv = q.evidence && q.evidence[0];
-      const timeFreqs = calculateTimeFrequencies(q.evidence);
-      const dynFreshness = calculateFreshness(primaryEv?.published_date || null);
-      slotItems.push({
-        canonical_title: q.canonical_title,
-        question_text: q.problem_statement,
-        category: 'OFFICIAL_DERIVED',
-        round: q.round_type || targetRound,
-        difficulty: q.difficulty,
-        what_we_look_for: q.what_we_look_for,
-        follow_up_hint: q.follow_up_hint,
-        expected_depth: q.expected_depth,
-        time_limit_seconds: q.time_limit_seconds,
-        evidence_list: q.evidence,
-        independent_reports_count: 1,
-        frequency_3m: timeFreqs.frequency3m,
-        frequency_6m: timeFreqs.frequency6m,
-        freshness: dynFreshness,
-        source: primaryEv ? {
-          platform: primaryEv.platform,
-          url: primaryEv.url,
-          title: primaryEv.title,
-          published_date: primaryEv.published_date || null
-        } : null,
-        // Round-specific assessment fields
-        aptitude_options: q.aptitude_options,
-        correct_answer: q.correct_answer,
-        explanation: q.explanation,
-        constraints: q.constraints,
-        examples: q.examples,
-        expected_complexity: q.expected_complexity,
-        expected_points: q.expected_points,
-        scoring_rubric: q.scoring_rubric,
-        behavioral_criteria: q.behavioral_criteria,
-        discussion_context: q.discussion_context,
-        key_perspectives: q.key_perspectives,
-      });
+    canonicalQuestions = roundQuestions;
+
+    const finalSet: InterviewQuestionSet = {
+      set_id: setId,
+      user_id: input.user_id || undefined,
+      company,
+      role,
+      job_description: jd,
+      generated_at: new Date().toISOString(),
+      evidence_window: 'last_90_days',
+      rounds: detectedRounds.length > 0 ? detectedRounds : CANONICAL_5_ROUNDS,
+      questions: canonicalQuestions,
+      overall_confidence: 'high',
+      provider: totalGeminiUsed.count > 0 ? 'gemini_grounded' : 'verified_offline_engine',
+      warnings
+    };
+
+    persistLocalSet(finalSet);
+    return finalSet;
+  }
+
+  // ── 50-QUESTION CANONICAL ORCHESTRATION ACROSS 5 ROUNDS (10 QUESTIONS PER ROUND) ────
+  for (let rIdx = 0; rIdx < CANONICAL_5_ROUNDS.length; rIdx++) {
+    const roundConfig = CANONICAL_5_ROUNDS[rIdx];
+    const startIdNum = rIdx * 10 + 1;
+
+    const roundQuestions = await generateRoundQuestionSlice({
+      company,
+      role,
+      targetRound: roundConfig.round_name,
+      roundOrder: roundConfig.order,
+      startIdNum,
+      targetCount: 10,
+      resolvedBranchLabel,
+      primaryDomain,
+      jd,
+      candidateSkills: input.candidateSkills,
+      parsedResume: input.parsedResume,
+      resumeClaims,
+      hasRealResumeClaims,
+      seenTexts,
+      totalGeminiUsed,
+      maxGeminiAllowed: MAX_GEMINI_ALLOWED
     });
 
-    // Slots 9-10: Take up to 2 RESUME_BASED questions if real resume was provided
-    if (hasRealResumeClaims && resumeQuestions.length > 0) {
-      const resumeToAdd = resumeQuestions.slice(0, 2);
-      for (const rq of resumeToAdd) {
-        if (slotItems.length >= 10) break;
-        slotItems.push({
-          canonical_title: `Resume Verification: ${rq.resume_metadata?.resume_item || 'Project'}`,
-          question_text: rq.question_text,
-          category: 'RESUME_BASED',
-          round: targetRound || rq.round,
-          what_we_look_for: rq.what_we_look_for || 'Empirical evidence and architectural depth',
-          follow_up_hint: rq.follow_up_hint || '',
-          expected_depth: rq.expected_depth || 'junior',
-          time_limit_seconds: rq.time_limit_seconds || 140,
-          resume_metadata: rq.resume_metadata,
-          freshness: '0-30_days'
-        });
-      }
-    }
+    canonicalQuestions.push(...roundQuestions);
+  }
 
-    // Fill remaining slots up to 10 honestly with AI_PREDICTED (explicit disclosure, diverse domain prompts)
-    const diverseFallbacks = getDomainPracticePool(company, role, jd, input.candidateSkills, input.parsedResume);
-
-    let predIdx = 0;
-    let fallbackIdx = 0;
-    while (slotItems.length < 10) {
-      let qText = '';
-      let qRound = targetRound;
-      let qLookFor = 'Architectural trade-off analysis and technical depth';
-      let qHint = '';
-
-      if (predIdx < predictedQuestions.length) {
-        const pq = predictedQuestions[predIdx++];
-        qText = pq.question_text;
-        qRound = pq.round || targetRound;
-        qLookFor = pq.what_we_look_for || qLookFor;
-        qHint = pq.follow_up_hint || '';
-      } else {
-        const fb = diverseFallbacks[fallbackIdx % diverseFallbacks.length];
-        fallbackIdx++;
-        qText = fb.text;
-        qRound = fb.round;
-        qLookFor = fb.what_we_look_for;
-        qHint = fb.hint;
-      }
-      
-      slotItems.push({
-        canonical_title: hasRealResumeClaims ? `Role Competency: ${role}` : `Role Competency: ${role} (${qRound})`,
-        question_text: qText,
-        category: 'AI_PREDICTED',
-        round: qRound,
-        what_we_look_for: qLookFor,
-        follow_up_hint: qHint,
-        expected_depth: 'junior',
-        time_limit_seconds: 150,
-        freshness: '0-30_days',
-        prediction_metadata: {
-          reason_generated: hasRealResumeClaims 
-            ? `Supplementary practice for ${company} ${role}` 
-            : "Candidate did not upload a parsed resume; serving role-competency practice question",
-          inputs_used: [`Company: ${company}`, `Role: ${role}`, `Branch: ${resolvedBranchLabel}`, `Round: ${qRound}`],
-          prediction_confidence: "high"
-        }
-      });
-    }
-
-    // Build final 10 questions with stable IDs Q001 - Q010 and complete Issue 4 domain & coding validation metadata
-    canonicalQuestions = slotItems.slice(0, 10).map((item, idx) => {
-      const codingMeta = evaluateQuestionCodingRequirement(item.question_text, item.round, primaryDomain);
-      return {
-        question_id: `Q${String(idx + 1).padStart(3, '0')}`,
-        canonical_title: item.canonical_title,
-        question_text: item.question_text,
-        company,
-        role,
-        branch: resolvedBranchLabel,
-        round: item.round,
-        category: item.category,
-        confidence: 'high' as ConfidenceLevel,
-        freshness: item.freshness || 'historical',
-        relevance_score: Math.max(75, 98 - idx * 2),
-        requires_coding: codingMeta.requires_coding,
-        coding_language: codingMeta.coding_language,
-        difficulty: item.difficulty,
-        what_we_look_for: item.what_we_look_for || `Core ${resolvedBranchLabel} engineering principles for ${role}`,
-        follow_up_hint: item.follow_up_hint,
-        expected_depth: item.expected_depth || 'junior',
-        time_limit_seconds: item.time_limit_seconds || 150,
-        evidence_list: item.evidence_list || [],
-        independent_reports_count: item.independent_reports_count !== undefined ? item.independent_reports_count : 0,
-        frequency_3m: item.frequency_3m !== undefined ? item.frequency_3m : 0,
-        frequency_6m: item.frequency_6m !== undefined ? item.frequency_6m : 0,
-        source: item.source || null,
-        resume_metadata: item.resume_metadata || null,
-        prediction_metadata: item.prediction_metadata || null,
-        // ── Round-specific assessment fields (passed through from repository) ──
-        aptitude_options: item.aptitude_options,
-        correct_answer: item.correct_answer,
-        explanation: item.explanation,
-        constraints: item.constraints,
-        examples: item.examples,
-        expected_complexity: item.expected_complexity,
-        expected_points: item.expected_points,
-        scoring_rubric: item.scoring_rubric,
-        behavioral_criteria: item.behavioral_criteria,
-        discussion_context: item.discussion_context,
-        key_perspectives: item.key_perspectives,
-        slot_number: idx + 1
-      };
-    });
-
-  } else {
-    // ── Step 4B: Honest Role-Based Slot Allocation (When No Verified Company Reports Exist) ──
-    // Prioritize core domain & role-specific technical questions FIRST (Slots 1-6),
-    // followed by verified domain-aligned RESUME_BASED questions (Slots 7-8) and Behavioral/HR (Slots 9-10).
-    // Never mark AI questions as REPORTED or OFFICIAL_DERIVED.
-    const domainPool = getDomainPracticePool(company, role, jd, input.candidateSkills, input.parsedResume);
-    const rawList: CanonicalInterviewQuestion[] = [];
-
-    // 1. Add core domain-specific technical & AI_PREDICTED questions first so the interview starts with core role questions
-    for (const pq of predictedQuestions) {
-      if (rawList.length >= 2) break;
-      if (isQuestionRelevantToJobDomain(pq.question_text, primaryDomain, role, jd)) {
-        rawList.push({
-          ...pq,
-          question_id: 'Q_TEMP',
-          company,
-          role,
-          branch: resolvedBranchLabel,
-          category: 'AI_PREDICTED',
-          evidence_list: [],
-          independent_reports_count: 0,
-          frequency_3m: 0,
-          frequency_6m: 0,
-          source: null,
-          freshness: '0-30_days'
-        });
-      }
-    }
-
-    // 2. Add core domain practice questions up to slot 7 (reserving 2 slots for RESUME_BASED if available + 1 HR slot)
-    const maxDomainSlotsBeforeResume = hasRealResumeClaims && resumeQuestions.length > 0 ? 7 : 9;
-    let domainIdx = 0;
-    while (rawList.length < maxDomainSlotsBeforeResume && domainPool.length > 0) {
-      const dq = domainPool[domainIdx % domainPool.length];
-      domainIdx++;
-      if (!rawList.some(item => item.question_text === dq.text)) {
-        rawList.push({
-          question_id: 'Q_TEMP',
-          canonical_title: `Role Competency: ${role} (${dq.round})`,
-          question_text: dq.text,
-          company,
-          role,
-          branch: resolvedBranchLabel,
-          round: dq.round,
-          category: 'AI_PREDICTED',
-          confidence: 'high' as ConfidenceLevel,
-          freshness: '0-30_days',
-          relevance_score: Math.max(75, 96 - rawList.length * 2),
-          what_we_look_for: dq.what_we_look_for,
-          follow_up_hint: dq.hint,
-          expected_depth: 'junior',
-          time_limit_seconds: 150,
-          evidence_list: [],
-          independent_reports_count: 0,
-          frequency_3m: 0,
-          frequency_6m: 0,
-          source: null,
-          prediction_metadata: {
-            reason_generated: `Role-competency question generated for ${company} ${role} (${resolvedBranchLabel})`,
-            inputs_used: [`Company: ${company}`, `Role: ${role}`, `Branch: ${resolvedBranchLabel}`, `Round: ${dq.round}`],
-            prediction_confidence: 'high'
-          }
-        });
-      }
-      if (domainIdx > domainPool.length * 2) break;
-    }
-
-    // 3. Add up to 2 domain-aligned RESUME_BASED questions in the Project/Resume Deep Dive portion
-    if (hasRealResumeClaims && resumeQuestions.length > 0) {
-      const validResumeQs = resumeQuestions
-        .filter(rq => isQuestionRelevantToJobDomain(rq.question_text, primaryDomain, role, jd))
-        .slice(0, 2);
-      for (const rq of validResumeQs) {
-        if (rawList.length >= 9) break;
-        rawList.push({
-          ...rq,
-          question_id: 'Q_TEMP',
-          company,
-          role,
-          branch: resolvedBranchLabel,
-          category: 'RESUME_BASED',
-          evidence_list: [],
-          independent_reports_count: 0,
-          frequency_3m: 0,
-          frequency_6m: 0,
-          source: null,
-          freshness: '0-30_days'
-        });
-      }
-    }
-
-    // 4. Fill remaining slots up to 10 from domainPool (including HR/Safety/Behavioral)
-    while (rawList.length < 10 && domainPool.length > 0) {
-      const dq = domainPool[domainIdx % domainPool.length];
-      domainIdx++;
-      const isDuplicate = rawList.some(item => item.question_text === dq.text);
-      if (!isDuplicate || domainIdx > domainPool.length) {
-        const variantSuffix = isDuplicate ? ` (Elaborate on practical design calculations, protective coordination, and industry standard compliance at ${company}.)` : '';
-        rawList.push({
-          question_id: 'Q_TEMP',
-          canonical_title: `Role Competency: ${role} (${dq.round})`,
-          question_text: `${dq.text}${variantSuffix}`,
-          company,
-          role,
-          branch: resolvedBranchLabel,
-          round: dq.round,
-          category: 'AI_PREDICTED',
-          confidence: 'high' as ConfidenceLevel,
-          freshness: '0-30_days',
-          relevance_score: Math.max(75, 96 - rawList.length * 2),
-          what_we_look_for: dq.what_we_look_for,
-          follow_up_hint: dq.hint,
-          expected_depth: 'junior',
-          time_limit_seconds: 150,
-          evidence_list: [],
-          independent_reports_count: 0,
-          frequency_3m: 0,
-          frequency_6m: 0,
-          source: null,
-          prediction_metadata: {
-            reason_generated: `Role-competency question generated for ${company} ${role} (${resolvedBranchLabel})`,
-            inputs_used: [`Company: ${company}`, `Role: ${role}`, `Branch: ${resolvedBranchLabel}`, `Round: ${dq.round}`],
-            prediction_confidence: 'high'
-          }
-        });
-      }
-      if (domainIdx > domainPool.length * 3) break;
-    }
-
-    // Build final 10 questions with sequential stable IDs Q001 - Q010 and complete Issue 4 domain & coding validation metadata
-    canonicalQuestions = rawList.slice(0, 10).map((q, idx) => {
-      const codingMeta = evaluateQuestionCodingRequirement(q.question_text, q.round, primaryDomain, q.requires_coding);
-      return {
-        ...q,
-        question_id: `Q${String(idx + 1).padStart(3, '0')}`,
-        company,
-        role,
-        branch: q.branch || resolvedBranchLabel,
-        category: q.category === 'RESUME_BASED' ? 'RESUME_BASED' : 'AI_PREDICTED', // STRICT GUARANTEE: Never fake REPORTED or OFFICIAL_DERIVED
-        requires_coding: codingMeta.requires_coding,
-        coding_language: q.coding_language || codingMeta.coding_language,
-        what_we_look_for: q.what_we_look_for || `Core ${resolvedBranchLabel} engineering principles for ${role}`,
-        evidence_list: [], // No fake evidence for unverified companies
-        independent_reports_count: 0,
-        frequency_3m: 0,
-        frequency_6m: 0,
-        source: null,
-        slot_number: idx + 1
-      };
-    });
+  if (totalGeminiUsed.count > 0) {
+    provider = 'gemini_grounded';
   }
 
   const finalSet: InterviewQuestionSet = {
     set_id: setId,
+    user_id: input.user_id || undefined,
     company,
     role,
     job_description: jd,
     generated_at: new Date().toISOString(),
     evidence_window: 'last_90_days',
-    rounds: detectedRounds,
+    rounds: CANONICAL_5_ROUNDS,
     questions: canonicalQuestions,
     overall_confidence: 'high',
     provider,

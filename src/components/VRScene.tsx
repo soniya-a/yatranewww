@@ -50,6 +50,12 @@ export const VRScene = memo(({
     if (cat === 'OFFICIAL_DERIVED') {
       return `${questionId} · ${round}OFFICIAL PREPARATION GUIDE`;
     }
+    if (cat === 'ESCO_DERIVED') {
+      return `${questionId} · ${round}ESCO DATASET`;
+    }
+    if (cat === 'QUESTION_BANK') {
+      return `${questionId} · ${round}CURATED QUESTION BANK`;
+    }
     return `${questionId} · ${round}AI PREDICTED`;
   }, [activeQuestion, questionId]);
 

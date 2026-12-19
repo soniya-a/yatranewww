@@ -1,5 +1,5 @@
 import React from 'react';
-import { ExternalLink, Calendar, UserCheck, ShieldCheck, Sparkles, FileText, Globe } from 'lucide-react';
+import { ExternalLink, Calendar, UserCheck, ShieldCheck, Sparkles, FileText, Globe, Database, BookOpen } from 'lucide-react';
 import { CanonicalInterviewQuestion } from '../../types/interview';
 
 interface QuestionSourceCardProps {
@@ -254,7 +254,59 @@ export const QuestionSourceCard: React.FC<QuestionSourceCardProps> = ({
         </div>
       )}
 
-      {/* 4. AI-PREDICTED EVIDENCE */}
+      {/* 4. ESCO DATASET EVIDENCE */}
+      {category === 'ESCO_DERIVED' && (
+        <div className="space-y-2 text-xs text-teal-950">
+          <div className="flex items-center gap-2">
+            <Database className="w-4 h-4 text-teal-600 shrink-0" />
+            <span className="font-bold text-teal-800">Grounded in Live ESCO PostgreSQL Dataset</span>
+          </div>
+          {question.esco_occupation && (
+            <p className="text-gray-700">
+              <span className="font-semibold text-teal-900">ESCO Occupation:</span> {question.esco_occupation}
+            </p>
+          )}
+          {question.esco_skill && (
+            <p className="text-gray-700">
+              <span className="font-semibold text-teal-900">Target Competency:</span> {question.esco_skill}
+            </p>
+          )}
+          {question.esco_concept_uri && (
+            <p className="text-[11px] text-gray-500 font-mono truncate">
+              URI: {question.esco_concept_uri}
+            </p>
+          )}
+          <p className="text-gray-600 text-[11px] italic">
+            Derived directly from verified European Skills, Competences, Qualifications and Occupations (esco_raw) relationships for {targetRole}.
+          </p>
+        </div>
+      )}
+
+      {/* 5. CURATED QUESTION BANK EVIDENCE */}
+      {category === 'QUESTION_BANK' && (
+        <div className="space-y-2 text-xs text-indigo-950">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
+            <span className="font-bold text-indigo-800">
+              Curated Engineering Question Bank
+            </span>
+          </div>
+          <p className="text-gray-700">
+            <span className="font-semibold text-indigo-900">Source Bank:</span>{' '}
+            {question.bank_name || 'YATRA_CURATED_BANK'}
+          </p>
+          {question.canonical_title && (
+            <p className="text-gray-700">
+              <span className="font-semibold text-indigo-900">Topic:</span> {question.canonical_title}
+            </p>
+          )}
+          <p className="text-gray-600 text-[11px] italic">
+            Vetted technical and placement evaluation prompt aligned to {targetCompany} ({targetRole}) round standards — zero LLM hallucination.
+          </p>
+        </div>
+      )}
+
+      {/* 6. AI-PREDICTED EVIDENCE */}
       {category === 'AI_PREDICTED' && (
         <div className="space-y-2 text-xs">
           <p className="text-gray-700 text-xs leading-relaxed">
