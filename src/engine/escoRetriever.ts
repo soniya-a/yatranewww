@@ -22,6 +22,16 @@ export interface EscoSkillItem {
 
 // Map common tech and engineering industry titles to exact ESCO preferred labels
 const ROLE_TO_ESCO_MAP: Record<string, string> = {
+  'mechanical design engineer': 'mechanical engineer',
+  'mechanical engineer': 'mechanical engineer',
+  'embedded systems engineer': 'embedded systems software developer',
+  'embedded software engineer': 'embedded systems software developer',
+  'embedded engineer': 'embedded systems software developer',
+  'business intelligence analyst': 'data analyst',
+  'data analyst': 'data analyst',
+  'data scientist': 'data scientist',
+  'data engineer': 'database developer',
+  'database administrator': 'database administrator',
   'software engineer': 'software analyst',
   'software developer': 'cloud software developer',
   'sde': 'software analyst',
@@ -38,19 +48,11 @@ const ROLE_TO_ESCO_MAP: Record<string, string> = {
   'ai engineer': 'artificial intelligence engineer',
   'ai trainee': 'artificial intelligence engineer',
   'machine learning engineer': 'artificial intelligence engineer',
-  'data scientist': 'data scientist',
-  'data analyst': 'data analyst',
-  'data engineer': 'database developer',
-  'database administrator': 'database administrator',
   'hardware design engineer': 'computer hardware engineering technician',
   'hardware engineer': 'electronics engineer',
-  'embedded engineer': 'embedded systems software developer',
-  'embedded software engineer': 'embedded systems software developer',
   'electronics engineer': 'electronics engineer',
   'vlsi engineer': 'integrated circuit design engineer',
   'telecommunications engineer': 'telecommunications engineer',
-  'mechanical engineer': 'mechanical engineer',
-  'mechanical design engineer': 'electromechanical drafter',
   'civil engineer': 'civil engineer',
   'structural engineer': 'civil engineer',
   'devops engineer': 'cloud software developer',
@@ -191,8 +193,9 @@ export async function deriveEscoQuestions(params: {
   candidateSkills?: string[] | string | null;
   targetRound?: string;
   limit?: number;
+  offset?: number;
 }): Promise<CanonicalInterviewQuestion[]> {
-  const { company, role, targetRound = 'Coding / Technical', limit = 5 } = params;
+  const { company, role, targetRound = 'Coding / Technical', limit = 5, offset = 0 } = params;
   if (!isLocalPostgresConfigured()) return [];
 
   try {
@@ -228,8 +231,12 @@ export async function deriveEscoQuestions(params: {
       }
     }
 
-    // Pool of skills to probe: prioritize missing essential skills, then remaining essential skills
-    const skillsToProbe = missingSkills.length >= limit ? missingSkills.slice(0, limit) : [...missingSkills, ...essential.slice(0, limit - missingSkills.length)];
+    // Pool of skills to probe: prioritize missing essential skills, then remaining essential + optional skills
+    const mergedPool = Array.from(
+      new Map([...missingSkills, ...essential, ...optional].map(s => [s.concepturi, s])).values()
+    );
+    const startIdx = Math.min(offset, Math.max(0, mergedPool.length - limit));
+    const skillsToProbe = mergedPool.slice(startIdx, startIdx + limit);
 
     const questions: CanonicalInterviewQuestion[] = [];
     let idx = 1;
@@ -245,9 +252,11 @@ export async function deriveEscoQuestions(params: {
       let followUpHint = '';
       let expectedPoints: string[] = [];
 
+      const descSnippet = (skill.description || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+
       if (isProjectRound) {
-        questionText = `In the context of the ${occupation.preferredlabel} occupation at ${company}, walk me through how you would architect and implement "${skill.preferredlabel}" in a production-grade system. What failure modes, scalability limits, or security considerations would you anticipate?`;
-        whatWeLookFor = `Application of ${skill.preferredlabel} in real-world system architecture, defense against failure modes, and trade-off justification for ${company}.`;
+        questionText = `${skill.preferredlabel} (${occupation.preferredlabel} at ${company}): Walk me through how you would architect, integrate, and validate "${skill.preferredlabel}" in a production deliverable${descSnippet ? ` (${descSnippet})` : ''}, covering key failure modes and trade-offs.`;
+        whatWeLookFor = `${descSnippet ? `ESCO Definition: ${descSnippet}. ` : ''}Application of ${skill.preferredlabel} in real-world workflows, defense against failure modes, and trade-off justification for ${company}.`;
         followUpHint = `Ask how they validate and measure the reliability of ${skill.preferredlabel} in production.`;
         expectedPoints = [
           `Clear architectural design involving ${skill.preferredlabel}`,
@@ -255,19 +264,19 @@ export async function deriveEscoQuestions(params: {
           `Concrete validation or automated testing framework`
         ];
       } else {
-        questionText = `As a candidate for ${role} (${occupation.preferredlabel}) at ${company}, how do you practically demonstrate competence in "${skill.preferredlabel}"? Explain the underlying technical principles, core algorithms or protocols, and how you evaluate alternative engineering approaches.`;
-        whatWeLookFor = `Grounded mastery of ${skill.preferredlabel} required by ESCO standard for ${occupation.preferredlabel}, including algorithmic and engineering trade-offs.`;
+        questionText = `Technical Competency — ${skill.preferredlabel}: For a ${role} (${occupation.preferredlabel}) at ${company}, how do you apply "${skill.preferredlabel}" in practice? Explain core principles${descSnippet ? ` (${descSnippet})` : ''}, edge cases, and quality verification.`;
+        whatWeLookFor = `Grounded mastery of ${skill.preferredlabel} required by ESCO occupation ${occupation.preferredlabel}${descSnippet ? `: ${descSnippet}` : ''}.`;
         followUpHint = `Probe edge cases or performance bottlenecks when utilizing ${skill.preferredlabel}.`;
         expectedPoints = [
           `Detailed explanation of principles behind ${skill.preferredlabel}`,
-          `Evaluation of alternative tools or algorithms`,
-          `Practical debugging or profiling methodologies`
+          `Evaluation of alternative tools or methodologies`,
+          `Practical debugging or quality verification steps`
         ];
       }
 
       questions.push({
         question_id: `Q_ESCO_${idx++}`,
-        canonical_title: `ESCO Competency: ${skill.preferredlabel}`,
+        canonical_title: `ESCO Competency (${occupation.preferredlabel}): ${skill.preferredlabel}`,
         question_text: questionText,
         company,
         role,
@@ -285,7 +294,16 @@ export async function deriveEscoQuestions(params: {
         expected_depth: 'junior',
         freshness: '0-30_days',
         source: null,
-        evidence_list: [],
+        evidence_list: [
+          {
+            platform: 'ESCO Ontology v1.1 PostgreSQL',
+            url: skill.concepturi,
+            title: `${occupation.preferredlabel} — ${skill.preferredlabel} (${skill.relationtype})`,
+            published_date: new Date().toISOString().split('T')[0],
+            excerpt: `Required (${skill.relationtype}) for ${occupation.preferredlabel}: ${descSnippet || skill.preferredlabel}`,
+            confidence: 'high'
+          }
+        ],
         independent_reports_count: 1
       });
     }

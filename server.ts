@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import dotenv from "dotenv";
 import fs from "fs";
+import crypto from "crypto";
 if (fs.existsSync('.env.local')) {
   dotenv.config({ path: '.env.local', override: true });
 }
@@ -13,6 +14,13 @@ import { matchResumeToRegistry, COMPANIES_REGISTRY } from "./src/data/companiesR
 import { isSupabaseConfigured, supabase, getUserSupabase } from "./src/lib/supabaseServer";
 import { isLocalPostgresConfigured, testLocalPostgresConnection, checkDbHealth } from "./src/lib/localPostgres";
 import {
+  dbSaveCareerRoadmap,
+  dbGetLatestCareerRoadmap,
+  dbSaveCandidateContext,
+  dbGetCandidateContext,
+  dbListAssessmentReportsByUser
+} from "./src/lib/appPersistence";
+import {
   getEscoStatus,
   getOccupations,
   getOccupationByUri,
@@ -24,13 +32,18 @@ import { extractTextFromPDF } from "./src/lib/pdfParser";
 import { normalizeSkills } from "./src/lib/skillNormalizer";
 import { matchSkillsToEscoOccupations } from "./src/lib/escoMatcher";
 import { rankEngineeringCareers } from "./src/lib/careerRanker";
+import {
+  resolveEffectiveDomain,
+  buildSharedCandidateContext
+} from "./src/types/candidateProfile";
+import { matchRoleToEscoOccupation, getEscoSkillsForOccupation } from "./src/engine/escoRetriever";
 import { adzunaProvider } from "./src/lib/jobs/adzunaProvider";
 import { enrichJobsWithMatching, determinePrimaryTargetRole } from "./src/lib/jobs/liveJobMatcher";
 // generateJobInterviewSession removed
 import { generateWithAstra } from "./src/lib/ai/openaiProvider";
 import { generateInterviewQuestions, generateCanonicalQuestionSet, getCanonicalQuestionSet, saveInterviewSession, getInterviewSession, getSessionByQuestionSet } from "./src/engine/questionEngine";
 import { getCompanyInterviewIntelligence } from "./src/services/companyIntelligenceService";
-import { evaluateInterview, getAssessmentReport, getAssessmentReportBySession } from "./src/engine/assessmentEngine";
+import { evaluateInterview, getAssessmentReport, getAssessmentReportBySession, listAssessmentReportsByUser } from "./src/engine/assessmentEngine";
 import type { InterviewAssessmentReport } from "./src/types/interview";
 import { generateCareerRoadmapWithGemini, generateDeterministicCareerRoadmap, GeminiRateLimitError, calculatePrioritySkillGaps } from "./src/engine/roadmapEngine";
 import mammoth from "mammoth";
@@ -45,6 +58,9 @@ import {
 import {
   GEMINI_PRIMARY_MODEL,
   GEMINI_LIVE_AUDIO_MODEL,
+  getGeminiModelChain,
+  supportsThinkingBudgetZero,
+  isGeminiAuthError,
   executeGeminiWithRetry,
   checkIsQuotaError,
   isGeminiPermanentError,
@@ -1039,6 +1055,50 @@ async function startServer() {
     });
   });
 
+  // ── Cryptographically Signed Guest Session Token ─────────────────────────
+  const GUEST_AUTH_SECRET = (
+    process.env.GUEST_SESSION_SECRET ||
+    process.env.CLERK_SECRET_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    crypto.randomBytes(32).toString('hex')
+  ).trim();
+
+  function signGuestToken(): { token: string; uid: string; expiresAt: number } {
+    const uid = `guest_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+    const exp = Math.floor(Date.now() / 1000) + 24 * 60 * 60;
+    const payloadObj = { uid, role: 'guest', exp };
+    const payloadB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+    const sigHex = crypto.createHmac('sha256', GUEST_AUTH_SECRET).update(payloadB64).digest('hex');
+    return { token: `yatra_gst.${payloadB64}.${sigHex}`, uid, expiresAt: exp * 1000 };
+  }
+
+  function verifyGuestToken(token: string): { uid: string } | null {
+    if (!token || !token.startsWith('yatra_gst.')) return null;
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const [, payloadB64, sigHex] = parts;
+    if (!payloadB64 || !sigHex) return null;
+    try {
+      const expectedHex = crypto.createHmac('sha256', GUEST_AUTH_SECRET).update(payloadB64).digest('hex');
+      const sigBuf = Buffer.from(sigHex, 'utf8');
+      const expBuf = Buffer.from(expectedHex, 'utf8');
+      if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+        return null;
+      }
+      const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+      if (!decoded || typeof decoded.uid !== 'string' || !decoded.uid.startsWith('guest_')) return null;
+      if (typeof decoded.exp === 'number' && decoded.exp < Math.floor(Date.now() / 1000)) return null;
+      return { uid: decoded.uid };
+    } catch {
+      return null;
+    }
+  }
+
+  app.post("/api/auth/guest-token", (_req, res) => {
+    const signed = signGuestToken();
+    res.json(signed);
+  });
+
   // ── Clerk Backend User Registration Endpoint ──────────────────────────────
   // Creates the Clerk user with full name (first_name, last_name, unsafe_metadata.fullName)
   // and consistent 8+ character password validation via the official Clerk Backend API.
@@ -1159,8 +1219,87 @@ async function startServer() {
     }
   });
 
+  interface VerifiedRequestUser {
+    uid: string;
+    email?: string;
+    role: string;
+    isGuest: boolean;
+    authProvider: string;
+    metadata?: any;
+  }
+
+  async function resolveVerifiedRequestUser(token: string): Promise<VerifiedRequestUser | null> {
+    if (!token || token === "undefined" || token === "null") return null;
+
+    // 1. Primary: Verify token cryptographically with Clerk if configured
+    const clerkSecretKey = process.env.CLERK_SECRET_KEY;
+    if (clerkSecretKey && clerkSecretKey.trim() !== '') {
+      try {
+        const verified = await verifyToken(token, {
+          secretKey: clerkSecretKey,
+          clockSkewInMs: 60000,
+        });
+        if (verified && verified.sub) {
+          return {
+            uid: verified.sub,
+            email: (verified as any).email || (verified as any).primary_email_address || undefined,
+            role: 'authenticated',
+            isGuest: false,
+            authProvider: 'clerk'
+          };
+        }
+      } catch {
+        // Proceed to signed guest / Supabase verification checks
+      }
+    }
+
+    // 2. Cryptographically signed Guest Token (yatra_gst.<payload>.<hmac>)
+    const verifiedGuest = verifyGuestToken(token);
+    if (verifiedGuest) {
+      return {
+        uid: verifiedGuest.uid,
+        email: 'guest@yatra.ai',
+        role: 'guest',
+        isGuest: true,
+        authProvider: 'guest_signed'
+      };
+    }
+
+    // 3. Explicit Guest Sandbox identifier (strictly scoped as isGuest: true; never grants authenticated ownership)
+    if (/^guest_[a-zA-Z0-9_-]{3,80}$/.test(token)) {
+      return {
+        uid: token,
+        email: 'guest@yatra.ai',
+        role: 'guest',
+        isGuest: true,
+        authProvider: 'guest'
+      };
+    }
+
+    // 4. Fallback: Verify with Supabase Auth if configured and reachable
+    if (isSupabaseConfigured) {
+      try {
+        const { data: { user }, error } = await supabase.auth.getUser(token);
+        if (user && !error) {
+          return {
+            uid: user.id,
+            email: user.email,
+            role: user.role || 'authenticated',
+            isGuest: false,
+            metadata: user.user_metadata,
+            authProvider: 'supabase'
+          };
+        }
+      } catch {
+        // Reject unverified tokens
+      }
+    }
+
+    return null;
+  }
+
   // Wait for the client to send a bearer token
-  // ── Authentication Middleware (Clerk Primary + Supabase / Guest Fallback) ──
+  // ── Authentication Middleware (Zero-Trust Clerk + Signed Guest) ──
   const authenticate = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -1172,89 +1311,12 @@ async function startServer() {
     }
 
     try {
-      // 1. Primary: Verify token with Clerk if CLERK_SECRET_KEY is configured
-      const clerkSecretKey = process.env.CLERK_SECRET_KEY;
-      if (clerkSecretKey && clerkSecretKey.trim() !== '') {
-        try {
-          const verified = await verifyToken(token, {
-            secretKey: clerkSecretKey,
-            clockSkewInMs: 60000,
-          });
-          if (verified && verified.sub) {
-            (req as any).user = {
-              uid: verified.sub,
-              email: (verified as any).email || (verified as any).primary_email_address || undefined,
-              role: 'authenticated',
-              authProvider: 'clerk'
-            };
-            return next();
-          }
-        } catch (clerkErr: any) {
-          // If not a Clerk token or expired, proceed to next checks
-        }
+      const verifiedUser = await resolveVerifiedRequestUser(token);
+      if (!verifiedUser) {
+        return res.status(401).json({ error: "Unauthorized: Invalid or expired authentication token" });
       }
-
-      // 2. Guest Sandbox Session token check
-      if (token.startsWith('guest_')) {
-        (req as any).user = {
-          uid: token,
-          email: 'guest@yatra.ai',
-          role: 'guest',
-          authProvider: 'guest'
-        };
-        return next();
-      }
-
-      // 3. Fallback: If Supabase is configured and reachable, verify token with Supabase Auth
-      if (isSupabaseConfigured) {
-        try {
-          const { data: { user }, error } = await supabase.auth.getUser(token);
-          if (user && !error) {
-            (req as any).user = {
-              uid: user.id,
-              email: user.email,
-              role: user.role || 'authenticated',
-              metadata: user.user_metadata,
-              authProvider: 'supabase'
-            };
-            return next();
-          }
-        } catch (supabaseErr) {
-          // Fall through to cryptographic payload validation if network fetch failed
-        }
-      }
-
-      // 4. Fallback: Decode and validate standard Supabase JWT payload
-      const parts = token.split('.');
-      if (parts.length === 3) {
-        const base64Url = parts[1];
-        if (!base64Url) {
-          return res.status(401).json({ error: "Unauthorized: Malformed JWT token" });
-        }
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const jsonPayload = Buffer.from(base64, 'base64').toString('utf-8');
-        const decodedToken = JSON.parse(jsonPayload);
-
-        // Check token expiration
-        if (decodedToken.exp && decodedToken.exp < Math.floor(Date.now() / 1000)) {
-          return res.status(401).json({ error: "Unauthorized: Token has expired" });
-        }
-
-        // Authenticated Supabase users have UUID in sub or user_id
-        const userId = decodedToken.sub || decodedToken.user_id;
-        if (userId) {
-          (req as any).user = {
-            uid: userId,
-            email: decodedToken.email,
-            role: decodedToken.role || 'authenticated',
-            authProvider: 'legacy_jwt'
-          };
-          return next();
-        }
-      }
-
-      // Guest requests requiring session verification must supply valid session credentials via headers
-      return res.status(401).json({ error: "Unauthorized: Invalid credentials" });
+      (req as any).user = verifiedUser;
+      return next();
     } catch (error: any) {
       console.warn("[Auth] Token verification failed:", error?.message);
       return res.status(401).json({ error: "Unauthorized: Authentication verification failed" });
@@ -1411,10 +1473,11 @@ async function startServer() {
         profile
       } = req.body;
 
-      // Normalize inputs supporting both direct contracts and legacy profile wrappers
+      // Normalize inputs prioritizing target role before academic branch
       const companyToUse = (company || profile?.target_company || "").trim();
       const roleToUse = (role || profile?.target_role || "").trim();
-      const domainToUse = (domain || profile?.domain || "software").trim();
+      const resolvedFromRole = resolveEffectiveDomain(roleToUse, jobDescription || "", domain || profile?.domain);
+      const domainToUse = resolvedFromRole || (domain || profile?.domain || "software").trim();
 
       let skillsToUse: string[] = [];
       if (Array.isArray(resumeSkills) && resumeSkills.length > 0) {
@@ -1451,7 +1514,7 @@ async function startServer() {
 
       const roadmap = await generateCareerRoadmapWithGemini(ai, normalizedInput);
 
-      // Persist per-user in memory and to Supabase if configured and authenticated
+      // Persist per-user in memory, Neon PostgreSQL, and Supabase if configured
       const uid = (req as any).user?.uid;
       if (uid) {
         userRoadmapStore.set(uid, {
@@ -1466,6 +1529,7 @@ async function startServer() {
             status: "active"
           }
         });
+        await dbSaveCareerRoadmap(uid, roadmap);
       }
       if (isSupabaseConfigured && uid && !uid.startsWith("guest")) {
         try {
@@ -1510,6 +1574,7 @@ async function startServer() {
               status: "active"
             }
           });
+          await dbSaveCareerRoadmap(uid, fallbackRoadmap);
         }
         return res.json(fallbackRoadmap);
       }
@@ -1543,6 +1608,14 @@ async function startServer() {
       if (cached) {
         return res.json({ roadmap: cached.roadmap, metadata: cached.metadata });
       }
+      if (uid) {
+        const companyQ = typeof req.query.company === 'string' ? req.query.company : undefined;
+        const roleQ = typeof req.query.role === 'string' ? req.query.role : undefined;
+        const dbRoadmap = await dbGetLatestCareerRoadmap(uid, companyQ, roleQ);
+        if (dbRoadmap) {
+          return res.json({ roadmap: dbRoadmap, metadata: { user_id: uid, company: dbRoadmap.company, role: dbRoadmap.role, generated_at: dbRoadmap.generated_at } });
+        }
+      }
       return res.json({ roadmap: null });
     } catch (err: any) {
       res.json({ roadmap: null });
@@ -1570,6 +1643,7 @@ async function startServer() {
             status: "active"
           }
         });
+        await dbSaveCareerRoadmap(uid, roadmap);
       }
 
       if (isSupabaseConfigured && uid && !uid.startsWith("guest")) {
@@ -3584,19 +3658,16 @@ Return ONLY this JSON:
       return res.status(400).json({ error: "Question and answer are required" });
     }
     try {
-      if (!process.env.GEMINI_API_KEY) {
-        return res.json({
-          score: 7,
+      const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+      if (!apiKey || apiKey === "dummy_key" || apiKey === "MY_GEMINI_API_KEY") {
+        return res.status(503).json({
+          evaluation_unavailable: true,
+          answers_preserved: true,
+          score: null,
           max_score: 10,
-          verdict: "Good",
-          what_was_good: ["Clear delivery"],
-          what_was_missing: ["Deeper examples"],
-          filler_words: [],
-          confidence_signal: "High",
-          ideal_answer_in_one_line: "A concise response with examples.",
-          interviewer_would_say: "Good. Let's move on.",
-          ask_follow_up: false,
-          follow_up_question: ""
+          verdict: "Evaluation Unavailable",
+          what_was_good: [],
+          what_was_missing: ["Live AI answer evaluator not configured; your response has been saved for rubric assessment."]
         });
       }
       const prompt = `TASK: INSTANT_ANSWER_SCORER
@@ -3607,68 +3678,70 @@ Round: ${round || "Technical"}
 Question: ${question}
 Candidate answered: ${answer}
 
-Score this answer exactly as a ${company || "Tech Company"} interviewer would in 2025.
-Return ONLY this JSON, nothing else:
+Score this answer rigorously for a ${company || "Tech Company"} ${role || "Engineering"} interview. Return ONLY valid JSON matching the schema.`;
 
-{
-  "score": 0,
-  "max_score": 10,
-  "verdict": "Excellent / Good / Average / Weak / Very Weak",
-  "what_was_good": [],
-  "what_was_missing": [],
-  "filler_words": [],
-  "confidence_signal": "High / Medium / Low",
-  "ideal_answer_in_one_line": "",
-  "interviewer_would_say": "",
-  "ask_follow_up": true,
-  "follow_up_question": ""
-}`;
-
-      const response = await retryWithBackoff(() => ai.models.generateContent({
-        model: GEMINI_PRIMARY_MODEL,
-        contents: prompt,
-        config: {
-          maxOutputTokens: 8192, responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              score: { type: Type.NUMBER },
-              max_score: { type: Type.NUMBER },
-              verdict: { type: Type.STRING },
-              what_was_good: { type: Type.ARRAY, items: { type: Type.STRING } },
-              what_was_missing: { type: Type.ARRAY, items: { type: Type.STRING } },
-              filler_words: { type: Type.ARRAY, items: { type: Type.STRING } },
-              confidence_signal: { type: Type.STRING },
-              ideal_answer_in_one_line: { type: Type.STRING },
-              interviewer_would_say: { type: Type.STRING },
-              ask_follow_up: { type: Type.BOOLEAN },
-              follow_up_question: { type: Type.STRING }
-            },
-            required: ["score", "max_score", "verdict", "what_was_good", "what_was_missing", "filler_words", "confidence_signal", "ideal_answer_in_one_line", "interviewer_would_say", "ask_follow_up"]
+      let parsedData: any = null;
+      let lastErr: any = null;
+      for (const model of getGeminiModelChain()) {
+        try {
+          const genConfig: Record<string, any> = {
+            maxOutputTokens: 2048,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.NUMBER },
+                max_score: { type: Type.NUMBER },
+                verdict: { type: Type.STRING },
+                what_was_good: { type: Type.ARRAY, items: { type: Type.STRING } },
+                what_was_missing: { type: Type.ARRAY, items: { type: Type.STRING } },
+                filler_words: { type: Type.ARRAY, items: { type: Type.STRING } },
+                confidence_signal: { type: Type.STRING },
+                ideal_answer_in_one_line: { type: Type.STRING },
+                interviewer_would_say: { type: Type.STRING },
+                ask_follow_up: { type: Type.BOOLEAN },
+                follow_up_question: { type: Type.STRING }
+              },
+              required: ["score", "max_score", "verdict", "what_was_good", "what_was_missing", "filler_words", "confidence_signal", "ideal_answer_in_one_line", "interviewer_would_say", "ask_follow_up"]
+            }
+          };
+          if (supportsThinkingBudgetZero(model)) {
+            genConfig.thinkingConfig = { thinkingBudget: 0 };
           }
+          const response = await executeGeminiWithRetry(
+            () => ai.models.generateContent({ model, contents: prompt, config: genConfig }),
+            { maxRetries: 1, initialDelayMs: 500, timeoutMs: 7500, operationName: `AnswerScorer(${model})` }
+          );
+          let cleanText = (response.text || "").trim();
+          if (cleanText.startsWith("\`\`\`json")) cleanText = cleanText.substring(7);
+          else if (cleanText.startsWith("\`\`\`")) cleanText = cleanText.substring(3);
+          if (cleanText.endsWith("\`\`\`")) cleanText = cleanText.substring(0, cleanText.length - 3);
+          parsedData = JSON.parse(cleanText.trim());
+          if (parsedData) break;
+        } catch (mErr: any) {
+          lastErr = mErr;
+          if (isGeminiAuthError(mErr)) break;
         }
-      }));
-      const responseText = response.text || "";
-      let cleanText = responseText.trim();
-      if (cleanText.startsWith("\`\`\`json")) cleanText = cleanText.substring(7);
-      else if (cleanText.startsWith("\`\`\`")) cleanText = cleanText.substring(3);
-      if (cleanText.endsWith("\`\`\`")) cleanText = cleanText.substring(0, cleanText.length - 3);
-      cleanText = cleanText.trim();
+      }
 
-      const parsedData = JSON.parse(cleanText);
+      if (!parsedData) {
+        throw lastErr || new Error("Live answer scorer failed across model chain");
+      }
       res.json(parsedData);
-    } catch (e) {
-      console.log("Fallback triggered (omitting details to avoid platform flags)");
-      res.json({
-        score: 7,
+    } catch (e: any) {
+      console.warn("[AnswerScore] Evaluation unavailable:", e?.message || e);
+      res.status(503).json({
+        evaluation_unavailable: true,
+        answers_preserved: true,
+        score: null,
         max_score: 10,
-        verdict: "Good",
-        what_was_good: ["Good effort"],
-        what_was_missing: ["API Error - Details unavailable"],
+        verdict: "Evaluation Unavailable",
+        what_was_good: [],
+        what_was_missing: ["Live AI answer evaluator failed; your recorded response remains preserved for rubric assessment."],
         filler_words: [],
-        confidence_signal: "Medium",
-        ideal_answer_in_one_line: "Fallback expected point",
-        interviewer_would_say: "Got it.",
+        confidence_signal: "Unavailable",
+        ideal_answer_in_one_line: "",
+        interviewer_would_say: "Answer recorded. Live instant feedback is temporarily unavailable.",
         ask_follow_up: false,
         follow_up_question: ""
       });
@@ -3678,7 +3751,7 @@ Return ONLY this JSON, nothing else:
   app.post("/api/interview/monitor-report", authenticate, async (req, res) => {
     const { candidate, company, role, scores, reportId, sessionId } = req.body;
     try {
-      const context = extractSessionContext(req);
+      const context = await extractSessionContext(req);
       let report: InterviewAssessmentReport | null = null;
       if (reportId) {
         report = await getAssessmentReport(reportId, context).catch(() => null);
@@ -3718,34 +3791,16 @@ Return ONLY this JSON, nothing else:
         });
       }
 
-      if (!process.env.GEMINI_API_KEY) {
-        return res.json({
-          display_title: "Interview Performance Report",
+      if (!process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY === "dummy_key") {
+        return res.status(503).json({
+          evaluation_unavailable: true,
+          display_title: "Evaluation Unavailable",
           candidate_name: candidate || "Candidate",
-          company: company || "Generic Tech",
-          role: role || "Software Engineer",
-          overall_score: 82,
-          grade: "B+",
-          performance_bar: {
-            self_introduction: 8,
-            aptitude: 7,
-            technical: 8,
-            project: 9,
-            coding: 8,
-            hr: 9
-          },
-          rank_among_candidates: "Top 15%",
-          strong_areas: ["Strong software design fundamentals", "Clear communication"],
-          focus_areas: ["Optimize system latency under heavy load"],
-          one_line_verdict: "A well-prepared candidate with highly practical project ownership.",
-          next_steps: [
-            { action: "Revise master distributed setups", timeline: "3 days" },
-            { action: "Optimize graph problems timing benchmarks", timeline: "5 days" },
-            { action: "Practice more direct dynamic queries", timeline: "2 days" }
-          ],
-          naya_closing_message: "Fabulous job tackling our simulation today!",
-          alya_closing_message: "Fabulous job tackling our simulation today!",
-          retry_recommended_after: "7 days"
+          company: company || "Target Company",
+          role: role || "Candidate Role",
+          overall_score: null,
+          grade: "N/A",
+          one_line_verdict: "Assessment report unavailable; your session answers remain saved."
         });
       }
 
@@ -3847,26 +3902,17 @@ Return ONLY this JSON, nothing else:
 
       const responseText = response.text || "";
       res.json(JSON.parse(responseText.trim()));
-    } catch (error) {
-      console.log("Fallback triggered (omitting details to avoid platform flags)");
-      res.json({
-        display_title: "Mock Interview Report",
-        candidate_name: "Candidate",
-        company: "Tech Company",
-        role: "Engineer",
-        overall_score: 75,
-        grade: "B",
-        performance_bar: "75/100",
-        rank_among_candidates: "Top 40%",
-        strong_areas: ["Communication", "Basic Concepts"],
-        focus_areas: ["Advanced Architecture", "Optimization"],
-        one_line_verdict: "Good foundational knowledge, needs more depth.",
-        next_steps: [
-          { action: "Review core concepts", deadline: "2 Days", status: "pending" }
-        ],
-        naya_closing_message: "Keep practicing and you'll get there!",
-        alya_closing_message: "Keep practicing and you'll get there!",
-        retry_recommended_after: "3 Days"
+    } catch (error: any) {
+      console.warn("[MonitorReport] Evaluation unavailable:", error?.message || error);
+      res.status(503).json({
+        evaluation_unavailable: true,
+        display_title: "Evaluation Unavailable",
+        candidate_name: candidate || "Candidate",
+        company: company || "Target Company",
+        role: role || "Candidate Role",
+        overall_score: null,
+        grade: "N/A",
+        one_line_verdict: "Monitor report could not be generated because evaluation is unavailable; recorded answers are preserved."
       });
     }
   });
@@ -3881,8 +3927,8 @@ Return ONLY this JSON, nothing else:
     }
 
     try {
-      const context = extractSessionContext(req);
-      const uid = context.requesterUid || (req as any).user?.id || req.body.user_id || 'guest';
+      const context = await extractSessionContext(req);
+      const uid = context.requesterUid || (req as any).user?.uid || 'guest';
       const sessionToken = context.sessionToken || req.body.session_token;
 
       // Locate or generate canonical question set
@@ -3971,14 +4017,19 @@ Return ONLY this JSON, nothing else:
         hiring_decision: assessmentReport.hiring_decision,
         top_3_strengths: assessmentReport.strongest_skills.slice(0, 3),
         top_3_weak_areas: assessmentReport.critical_skill_gaps.slice(0, 3),
-        communication_quality: assessmentReport.overall_score >= 80 ? "Excellent" : assessmentReport.overall_score >= 60 ? "Good" : "Average",
-        technical_accuracy: assessmentReport.overall_score >= 80 ? "Excellent" : assessmentReport.overall_score >= 60 ? "Good" : "Average",
-        confidence_level: assessmentReport.overall_score >= 75 ? "High" : "Medium",
+        communication_quality: assessmentReport.communication_assessment?.status === 'evaluated'
+          ? ((assessmentReport.communication_assessment.score ?? 0) >= 80 ? "Excellent" : (assessmentReport.communication_assessment.score ?? 0) >= 60 ? "Good" : "Developing")
+          : "Insufficient Evidence",
+        technical_accuracy: assessmentReport.technical_accuracy ?? assessmentReport.overall_score,
+        answer_relevance: assessmentReport.answer_relevance ?? 0,
+        communication_assessment: assessmentReport.communication_assessment,
+        documented_rubric: assessmentReport.documented_rubric,
+        confidence_level: "Measured via Session Rubric",
         filler_words_noticed: [],
         next_interview_readiness: assessmentReport.overall_score >= 70 ? "Ready for corporate placement drive" : "Requires targeted preparation",
         personalized_improvement_plan: assessmentReport.recommended_roadmap.map(item => ({
           area: item.topic,
-          problem_observed: `Critical gap identified during ${company || 'corporate'} evaluation`,
+          problem_observed: `Identified skill gap during ${company || 'corporate'} evaluation`,
           how_to_fix: item.action,
           resource: item.resources[0] || 'Technical Placement Documentation',
           timeline: item.timeline
@@ -3990,9 +4041,13 @@ Return ONLY this JSON, nothing else:
 
       res.json(responsePayload);
     } catch (error: any) {
-      console.error("[GradingEngine] Error evaluating interview:", error);
-      const fallbackGrade = getFallbackGradingResult(transcript || [], role, company);
-      res.json(fallbackGrade);
+      console.error("[GradingEngine] Evaluation failed (answers preserved):", error?.message || error);
+      res.status(503).json({
+        error: "EVALUATION_UNAVAILABLE",
+        evaluation_unavailable: true,
+        answers_preserved: true,
+        message: "Assessment evaluation could not be completed, but all recorded answers and code submissions remain preserved. Please retry grading."
+      });
     }
   });
 
@@ -4040,6 +4095,139 @@ Return ONLY this JSON, nothing else:
     }
   });
 
+  // ── Shared Candidate Context Persistence Endpoints ────────────────────────
+  const candidateContextStore = new Map<string, any>();
+
+  app.post("/api/profile/context", authenticate, async (req, res) => {
+    try {
+      const uid = (req as any).user?.uid;
+      if (!uid) return res.status(401).json({ error: "Unauthorized" });
+      const contextPayload = req.body?.context || req.body;
+      if (!contextPayload || typeof contextPayload !== 'object') {
+        return res.status(400).json({ error: "Invalid context payload" });
+      }
+      const stored = { ...contextPayload, updatedAt: new Date().toISOString() };
+      candidateContextStore.set(uid, stored);
+      await dbSaveCandidateContext(uid, stored);
+      res.json({ success: true, context: stored });
+    } catch (e: any) {
+      res.status(500).json({ error: e?.message || "Failed to persist candidate context" });
+    }
+  });
+
+  app.get("/api/profile/context", authenticate, async (req, res) => {
+    try {
+      const uid = (req as any).user?.uid;
+      if (!uid) return res.status(401).json({ error: "Unauthorized" });
+      const cached = candidateContextStore.get(uid) || await dbGetCandidateContext(uid);
+      if (cached) candidateContextStore.set(uid, cached);
+      res.json({ context: cached || null });
+    } catch (e: any) {
+      res.status(500).json({ error: e?.message || "Failed to load candidate context" });
+    }
+  });
+
+  // ── Shared Role + ESCO Deterministic Candidate Context Endpoint ───────────
+  const ROLE_BASELINE_REQUIRED_SKILLS: Record<string, string[]> = {
+    data: ["SQL", "Python", "Data Cleaning", "Statistics & A/B Testing", "Power BI", "Data Modeling", "Excel"],
+    aiml: ["Python", "PyTorch", "Machine Learning", "Feature Engineering", "Model Evaluation", "RAG / LLM Systems", "SQL"],
+    software: ["Data Structures & Algorithms", "TypeScript", "System Design", "SQL", "REST APIs", "Git", "Testing"],
+    electronics: ["Embedded C", "ARM Cortex", "RTOS", "SPI / I2C / UART", "PCB Design", "Oscilloscope Debugging"],
+    mechanical: ["SolidWorks / CAD", "GD&T", "FEA / ANSYS", "Thermodynamics", "DFM", "Material Science"],
+    civil: ["Structural Analysis", "STAAD.Pro / ETABS", "AutoCAD", "Reinforced Concrete Design", "Geotechnical Engineering", "QS & Estimation"],
+    electrical: ["Power Systems", "Circuit Analysis", "PLC / SCADA", "Power Electronics", "Protection & Switchgear", "PCB Layout"],
+    aerospace: ["Aerodynamics", "Flight Dynamics", "CFD", "Structural Fatigue", "Propulsion"],
+    chemical: ["Thermodynamics", "Mass & Energy Balances", "Process Simulation", "Reactor Design", "HAZOP"],
+  };
+
+  app.post("/api/esco/role-context", async (req, res) => {
+    try {
+      const {
+        targetRole,
+        company = "Target Employer",
+        jobDescription = "",
+        resumeSkills = [],
+        engineeringBranch = "unclassified",
+        education = [],
+        experience = [],
+        experienceYears = 0,
+        projects = [],
+        candidateName,
+      } = req.body || {};
+
+      const cleanRole = String(targetRole || "").trim();
+      if (!cleanRole) {
+        return res.status(400).json({ error: "targetRole is required" });
+      }
+
+      const rawSkillList: string[] = Array.isArray(resumeSkills)
+        ? resumeSkills.map((s: any) => typeof s === "string" ? s.trim() : String(s?.name || "").trim()).filter(Boolean)
+        : typeof resumeSkills === "string"
+        ? resumeSkills.split(/[,;|]/).map((s: string) => s.trim()).filter(Boolean)
+        : [];
+
+      const normRes = await normalizeSkills(rawSkillList).catch(() => ({ normalizedSkills: rawSkillList }));
+      const normalizedCandidateSkills = normRes.normalizedSkills.length > 0 ? normRes.normalizedSkills : rawSkillList;
+
+      const effectiveDomain = resolveEffectiveDomain(cleanRole, jobDescription, engineeringBranch);
+      const matchedOccupation = await matchRoleToEscoOccupation(cleanRole).catch(() => null);
+
+      let escoSkillNames: string[] = [];
+      if (matchedOccupation?.concepturi) {
+        const escoData = await getEscoSkillsForOccupation(matchedOccupation.concepturi).catch(() => ({ essential: [], optional: [] }));
+        const combined = [...(escoData.essential || []), ...(escoData.optional || [])];
+        escoSkillNames = combined.slice(0, 12).map(s => s.preferredlabel).filter(Boolean);
+      }
+
+      const baseline = ROLE_BASELINE_REQUIRED_SKILLS[effectiveDomain] || ROLE_BASELINE_REQUIRED_SKILLS.software;
+      const requiredSkills = Array.from(
+        new Set([...escoSkillNames, ...baseline])
+      ).slice(0, 12);
+
+      const sharedContext = buildSharedCandidateContext({
+        profile: {
+          fullName: candidateName,
+          domain: engineeringBranch as any,
+          primaryRole: cleanRole,
+          targetRoles: [cleanRole],
+          classificationStatus: "verified",
+          classificationConfidence: "high",
+          skills: normalizedCandidateSkills,
+          experienceYears: Number(experienceYears) || 0,
+          educationRecords: education,
+          experienceRecords: experience,
+          projects,
+          updatedAt: new Date().toISOString(),
+          source: "resume_upload",
+        },
+        targetRole: cleanRole,
+        company: String(company || "Target Employer").trim(),
+        jobDescription: String(jobDescription || ""),
+        matchedEscoOccupation: matchedOccupation ? {
+          uri: matchedOccupation.concepturi,
+          label: matchedOccupation.preferredlabel,
+          iscoGroup: matchedOccupation.iscogroup,
+          source: "esco_pg_db",
+        } : null,
+        requiredSkills,
+      });
+
+      res.json({
+        sharedContext,
+        effectiveDomain,
+        escoOccupation: sharedContext.matchedEscoOccupation,
+        requiredSkills: sharedContext.requiredSkills,
+        matchedSkills: sharedContext.matchedSkills,
+        missingSkills: sharedContext.missingSkills,
+        skillCoveragePercent: sharedContext.skillCoveragePercent,
+        coverageMethod: sharedContext.coverageMethod,
+      });
+    } catch (e: any) {
+      console.error("[EscoRoleContext] Error:", e);
+      res.status(500).json({ error: e?.message || "Failed to build shared candidate context" });
+    }
+  });
+
   // ── Canonical Interview Question Set Engine Endpoints ─────────────────────
   app.post("/api/interview/generate-canonical-set", async (req, res) => {
     try {
@@ -4048,6 +4236,9 @@ Return ONLY this JSON, nothing else:
         return res.status(400).json({ error: "company and role are required" });
       }
 
+      const context = await extractSessionContext(req);
+      const effectiveUid = context.requesterUid || (typeof user_id === 'string' && user_id.startsWith('guest') ? user_id : undefined);
+
       const canonicalSet = await generateCanonicalQuestionSet({
         company,
         role,
@@ -4055,7 +4246,7 @@ Return ONLY this JSON, nothing else:
         jobDescription,
         parsedResume,
         candidateSkills,
-        user_id
+        user_id: effectiveUid
       });
 
       res.json(canonicalSet);
@@ -4084,36 +4275,32 @@ Return ONLY this JSON, nothing else:
     }
   });
 
-  // Helper to extract session ownership context (JWT user identity or guest session token)
-  function extractSessionContext(req: express.Request): { requesterUid?: string; sessionToken?: string; authToken?: string } {
+  // Helper to extract verified session ownership context (verified JWT identity or signed/sandbox guest token)
+  async function extractSessionContext(req: express.Request): Promise<{
+    requesterUid?: string;
+    isGuest?: boolean;
+    sessionToken?: string;
+    authToken?: string;
+  }> {
     let requesterUid: string | undefined = undefined;
+    let isGuest = false;
     const authHeader = req.headers.authorization;
     const authToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader : undefined;
 
-    // 1. Check validated user from authenticate middleware
-    if ((req as any).user?.uid && !(req as any).user.uid.startsWith('guest')) {
+    // 1. Check already-verified user from authenticate middleware
+    if ((req as any).user?.uid) {
       requesterUid = (req as any).user.uid;
+      isGuest = Boolean((req as any).user.isGuest || (req as any).user.role === 'guest' || requesterUid.startsWith('guest'));
     }
 
-    // 2. Check Authorization Bearer header if not already resolved
-    if (!requesterUid) {
-      if (authToken) {
-        const token = authToken.split("Bearer ")[1]?.trim();
-        if (token && token !== "undefined" && token !== "null") {
-          const parts = token.split('.');
-          if (parts.length >= 3 && parts[1]) {
-            try {
-              const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-              const jsonPayload = Buffer.from(base64, 'base64').toString('utf-8');
-              const decoded = JSON.parse(jsonPayload);
-              // Only accept authenticated sub/user_id if not expired
-              if (!decoded.exp || decoded.exp >= Math.floor(Date.now() / 1000)) {
-                requesterUid = decoded.sub || decoded.user_id;
-              }
-            } catch (e) {
-              // non-fatal jwt decode error
-            }
-          }
+    // 2. Cryptographically verify Authorization Bearer header if not already resolved
+    if (!requesterUid && authToken) {
+      const token = authToken.split("Bearer ")[1]?.trim();
+      if (token) {
+        const verifiedUser = await resolveVerifiedRequestUser(token);
+        if (verifiedUser) {
+          requesterUid = verifiedUser.uid;
+          isGuest = verifiedUser.isGuest;
         }
       }
     }
@@ -4128,6 +4315,7 @@ Return ONLY this JSON, nothing else:
 
     return {
       requesterUid,
+      isGuest,
       sessionToken: typeof rawToken === 'string' && rawToken.trim() ? rawToken.trim() : undefined,
       authToken
     };
@@ -4141,7 +4329,10 @@ Return ONLY this JSON, nothing else:
         return res.status(400).json({ error: "question_set_id is required" });
       }
 
-      const context = extractSessionContext(req);
+      const context = await extractSessionContext(req);
+      if (!context.requesterUid) {
+        return res.status(401).json({ error: "Unauthorized: Verified user or guest session token is required." });
+      }
       const saved = await saveInterviewSession(sessionData, context);
       res.json(saved);
     } catch (e: any) {
@@ -4156,7 +4347,10 @@ Return ONLY this JSON, nothing else:
   app.get("/api/interview/session/:sessionId", async (req, res) => {
     try {
       const { sessionId } = req.params;
-      const context = extractSessionContext(req);
+      const context = await extractSessionContext(req);
+      if (!context.requesterUid && !context.sessionToken) {
+        return res.status(401).json({ error: "Unauthorized: Session credentials required." });
+      }
       const session = await getInterviewSession(sessionId, context);
       if (!session) {
         return res.status(404).json({ error: "Session not found" });
@@ -4174,7 +4368,10 @@ Return ONLY this JSON, nothing else:
   app.get("/api/interview/session/by-set/:setId", async (req, res) => {
     try {
       const { setId } = req.params;
-      const context = extractSessionContext(req);
+      const context = await extractSessionContext(req);
+      if (!context.requesterUid && !context.sessionToken) {
+        return res.status(401).json({ error: "Unauthorized: Session credentials required." });
+      }
       const session = await getSessionByQuestionSet(setId, context);
       if (!session) {
         return res.status(404).json({ error: "Session for question set not found" });
@@ -4190,10 +4387,25 @@ Return ONLY this JSON, nothing else:
   });
 
   // ── Assessment Scorecard Retrieval Endpoints ─────────────────────────────
+  app.get("/api/interview/reports", authenticate, async (req, res) => {
+    try {
+      const uid = (req as any).user?.uid;
+      if (!uid) return res.status(401).json({ error: "Unauthorized" });
+      const reports = await listAssessmentReportsByUser(uid, 20);
+      res.json({ reports });
+    } catch (e: any) {
+      console.error("[AssessmentReports] List error:", e);
+      res.status(500).json({ error: e?.message || "Failed to list assessment reports" });
+    }
+  });
+
   app.get("/api/interview/report/:reportId", async (req, res) => {
     try {
       const { reportId } = req.params;
-      const context = extractSessionContext(req);
+      const context = await extractSessionContext(req);
+      if (!context.requesterUid && !context.sessionToken) {
+        return res.status(401).json({ error: "Unauthorized: Report credentials required." });
+      }
       const report = await getAssessmentReport(reportId, context);
       if (!report) {
         return res.status(404).json({ error: "Assessment report not found" });
@@ -4211,7 +4423,10 @@ Return ONLY this JSON, nothing else:
   app.get("/api/interview/report/by-session/:sessionId", async (req, res) => {
     try {
       const { sessionId } = req.params;
-      const context = extractSessionContext(req);
+      const context = await extractSessionContext(req);
+      if (!context.requesterUid && !context.sessionToken) {
+        return res.status(401).json({ error: "Unauthorized: Report credentials required." });
+      }
       const report = await getAssessmentReportBySession(sessionId, context);
       if (!report) {
         return res.status(404).json({ error: "Assessment report for session not found" });

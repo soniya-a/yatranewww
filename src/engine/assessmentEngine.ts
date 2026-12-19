@@ -13,11 +13,17 @@
 import { GEMINI_PRIMARY_MODEL } from '../lib/geminiConfig';
 import { supabase, isSupabaseConfigured, getUserSupabase } from '../lib/supabaseServer';
 import {
+  dbSaveAssessmentReport,
+  dbGetAssessmentReport,
+  dbGetAssessmentReportBySession,
+  dbListAssessmentReportsByUser
+} from '../lib/appPersistence';
+import {
   getCanonicalQuestionSet,
   getInterviewSession,
   type SessionRequestContext
 } from './questionEngine';
-import { normalizeRoundCategory, type CanonicalRoundType } from './intelligenceRepository';
+import { normalizeRoundCategory, resolveJobPrimaryDomain, type CanonicalRoundType } from './intelligenceRepository';
 import type {
   CanonicalInterviewQuestion,
   InterviewAssessmentReport,
@@ -216,9 +222,18 @@ function evaluateAptitudeQuestion(
   const keyMatch = rawKey.match(/^([A-Da-d])[\)\.\:\s]/);
   const correctLetter = keyMatch ? keyMatch[1].toLowerCase() : (rawKey.length === 1 ? rawKey.toLowerCase() : '');
 
-  // Extract candidate choice: e.g. "Option B", "B)", "B", "13 and 2/3"
-  const candidateMatch = normAnswer.match(/\b([a-d])\b/) || normAnswer.match(/option\s*([a-d])/i);
-  const candidateLetter = candidateMatch ? candidateMatch[1].toLowerCase() : '';
+  // Extract candidate choice ONLY from explicit option indicators (never match loose prose article "a"!)
+  const explicitOptionMatch =
+    normAnswer.match(/^\s*([a-d])\s*(?:[\)\.\:]|$)/i) ||
+    normAnswer.match(/\boption\s*([a-d])\b/i) ||
+    normAnswer.match(/(?:^|\s)([a-d])\)/i);
+  let candidateLetter = explicitOptionMatch ? explicitOptionMatch[1].toLowerCase() : '';
+  if (!candidateLetter && Array.isArray(q.aptitude_options)) {
+    const optIdx = q.aptitude_options.findIndex(opt => opt && normAnswer.includes(opt.toLowerCase().trim()));
+    if (optIdx >= 0 && optIdx < 4) {
+      candidateLetter = ['a', 'b', 'c', 'd'][optIdx];
+    }
+  }
 
   const isExactLetterMatch = Boolean(correctLetter && candidateLetter && correctLetter === candidateLetter);
   
@@ -271,21 +286,33 @@ function evaluateCodingQuestion(
   const missing_concepts: string[] = [];
   const rubric_breakdown: RubricCriterionScore[] = [];
 
-  // Detect deliberately broken, trivial, or wrong code submissions (e.g., return -1, return 0, syntax error, stub)
-  const cleanCode = codeText.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+  // Detect deliberately broken, trivial, or prose-only submissions without real code/SQL syntax
+  const cleanCode = codeText
+    .replace(/\/\/\s*Write your code here\.*/gi, '')
+    .replace(/\/\/.*$/gm, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .trim();
+  const hasRealCodeOrSqlSyntax =
+    /[\{\};=]|=>|\b(def\s+\w+|function\s+\w+|class\s+\w+|return\s+\S+|for\s*\(|while\s*\(|if\s*\()\b/i.test(cleanCode) ||
+    (/\bselect\b/i.test(combined) && /\b(from|join|group\s+by|where|over\s*\()\b/i.test(combined));
   const isTrivialStub =
     cleanCode.length > 0 &&
-    (cleanCode.length < 35 ||
+    (cleanCode.length < 25 ||
       /\breturn\s+(-1|0|null|false|true|"")\s*;?\s*\}?$/i.test(cleanCode) ||
       /\b(todo|fixme|wrong|broken|syntax_error)\b/i.test(cleanCode));
 
-  // Criteria 1: Approach & Algorithmic Meaning
+  // Criteria 1: Approach & Algorithmic / SQL Query Meaning
+  const hasSqlQuery = /\bselect\b/i.test(combined) && /\b(from|join|group\s+by|partition\s+by|dense_rank|row_number|lag|lead|cte|with)\b/i.test(combined);
   const hasAlgorithm =
     !isTrivialStub &&
-    (/\b(greedy|sort|binary\s*search|stack|queue|deque|hash|map|set|two\s*pointer|sliding\s*window|dp|dynamic|bfs|dfs|prefix|tree|graph|heap|priority|lock|mutex|for\s*\(|while\s*\()\b/.test(combined) ||
+    hasRealCodeOrSqlSyntax &&
+    (hasSqlQuery ||
+      /\b(greedy|sort|binary\s*search|stack|queue|deque|hash|map|set|two\s*pointer|sliding\s*window|dp|dynamic|bfs|dfs|prefix|tree|graph|heap|priority|lock|mutex|for\s*\(|while\s*\()\b/.test(combined) ||
       matchesConceptMeaning(combined, q.what_we_look_for || ''));
   if (hasAlgorithm) {
-    strengths.push('Implemented or articulated a valid algorithmic approach');
+    strengths.push('Implemented a valid algorithmic or query approach with executable syntax');
+  } else if (answerText.trim().length > 20 && matchesConceptMeaning(combined, q.what_we_look_for || '')) {
+    missing_concepts.push('Actual working code / SQL implementation required (only conceptual text provided)');
   } else {
     missing_concepts.push(q.what_we_look_for ? q.what_we_look_for.slice(0, 110) : 'Working algorithmic implementation and data structure selection');
   }
@@ -495,13 +522,25 @@ function evaluateHRQuestion(
     }
   }
 
-  let baseScore = 50 + (starCount * 8) + (posMatched * 10) - (negMatched * 15);
-  // Word count heuristic
-  const wordCount = answerText.split(/\s+/).filter(Boolean).length;
-  if (wordCount < 30) baseScore -= 20;
-  if (wordCount > 60 && hasResult) baseScore += 10;
-  
-  const finalScore = Math.max(25, Math.min(100, Math.round(baseScore)));
+  const wordCount = answerText.trim().split(/\s+/).filter(Boolean).length;
+  const isGibberishOrMinimal = wordCount < 5 || /(.)\1{5,}/.test(norm);
+  if (isGibberishOrMinimal) {
+    return {
+      score: 5,
+      verdict: 'Weak',
+      strengths: [],
+      missing_concepts: ['Explicit STAR breakdown (Situation, Task, Action, and Quantified Result)', 'Substantive behavioral example'],
+      feedback: 'Response is too brief or non-substantive to demonstrate behavioral competency (5/100).',
+      rubric_breakdown: [
+        { criterion: 'STAR Methodology', weight: 40, score: 0, comment: 'Insufficient response length' },
+        { criterion: criteria?.competency || 'Leadership & Cultural Fit', weight: 35, score: 10, comment: 'No behavioral evidence' },
+        { criterion: 'Outcome & Impact Quantification', weight: 25, score: 0, comment: 'No measurable outcome' }
+      ]
+    };
+  }
+
+  let baseScore = (starCount * 10) + Math.min(35, posMatched * 15) + (wordCount >= 30 ? 20 : Math.round((wordCount / 30) * 15)) + (hasResult ? 10 : 0) - (negMatched * 15);
+  const finalScore = Math.max(10, Math.min(100, Math.round(baseScore)));
 
   rubric_breakdown.push(
     { criterion: 'STAR Methodology', weight: 40, score: starCount >= 3 ? 90 : 45, comment: starCount >= 3 ? 'STAR structure evident' : 'Lacks explicit result or context' },
@@ -559,9 +598,25 @@ function evaluateGDQuestion(
     missing_concepts.push('Balanced middle-ground or practical policy compromise');
   }
 
-  const s1 = perspectivesCount >= 2 ? 88 : 45;
-  const s2 = hasCompromise ? 85 : 40;
-  const s3 = answerText.length > 100 ? 80 : 50;
+  const gdWordCount = answerText.trim().split(/\s+/).filter(Boolean).length;
+  if (gdWordCount < 5 || /(.)\1{5,}/.test(norm)) {
+    return {
+      score: 5,
+      verdict: 'Weak',
+      strengths: [],
+      missing_concepts: ['Structured multi-perspective arguments', 'Balanced synthesis'],
+      feedback: 'Group discussion response is too brief or off-topic to score higher (5/100).',
+      rubric_breakdown: [
+        { criterion: 'Structured Articulation', weight: 40, score: 5, comment: 'Insufficient response' },
+        { criterion: 'Balanced Synthesis', weight: 35, score: 0, comment: 'No synthesis provided' },
+        { criterion: 'Professional Communication', weight: 25, score: 10, comment: 'Under 5 words' }
+      ]
+    };
+  }
+
+  const s1 = perspectivesCount >= 2 ? 88 : perspectivesCount === 1 ? 55 : 20;
+  const s2 = hasCompromise ? 85 : 25;
+  const s3 = gdWordCount >= 40 ? 85 : gdWordCount >= 18 ? 60 : 25;
 
   const finalScore = Math.round((s1 * 0.4) + (s2 * 0.35) + (s3 * 0.25));
 
@@ -587,6 +642,27 @@ function evaluateGDQuestion(
   };
 }
 
+function computeAnswerRelevanceScore(
+  q: CanonicalInterviewQuestion,
+  answerText: string,
+  codeText: string
+): number {
+  const combined = `${answerText} ${codeText}`.toLowerCase();
+  const ansWords = new Set(combined.split(/[^a-z0-9]+/).filter(w => w.length >= 3));
+  if (ansWords.size === 0) return 0;
+
+  const refText = `${q.question_text || ''} ${q.what_we_look_for || ''} ${q.canonical_title || ''} ${(q.expected_points || []).join(' ')} ${q.correct_answer || ''}`.toLowerCase();
+  const refTokens = Array.from(new Set(refText.split(/[^a-z0-9]+/).filter(w => w.length >= 4)));
+  if (refTokens.length === 0) return 60;
+
+  let hits = 0;
+  for (const tok of refTokens) {
+    if (ansWords.has(tok) || combined.includes(tok)) hits++;
+  }
+  const ratio = hits / Math.min(10, Math.max(3, refTokens.length));
+  return Math.max(15, Math.min(100, Math.round(ratio * 100)));
+}
+
 /**
  * Dispatches question evaluation to appropriate round grader.
  */
@@ -600,7 +676,9 @@ function evaluateSingleQuestion(
   const isUnanswered = isAnswerUnanswered(answerText, codeText);
   const isIDK = !isUnanswered && isIDontKnowOrRefusal(answerText, codeText);
   const roundType = normalizeRoundCategory(q.round);
-  const expectedSummary = q.explanation || q.what_we_look_for || (Array.isArray(q.expected_points) ? q.expected_points.join('; ') : 'Core domain concepts and trade-off analysis');
+  const expectedSummary = q.explanation
+    ? `${q.correct_answer ? `Correct Answer: ${q.correct_answer}. ` : ''}${q.explanation}`
+    : (q.correct_answer ? `Correct Answer: ${q.correct_answer}` : (q.what_we_look_for || (Array.isArray(q.expected_points) ? q.expected_points.join('; ') : 'Core domain concepts and trade-off analysis')));
 
   const buildDefaultMissing = (): string[] => {
     const missing: string[] = [];
@@ -631,6 +709,8 @@ function evaluateSingleQuestion(
       max_score: 100,
       marks_awarded: 0,
       marks_deducted: 100,
+      technical_accuracy: 0,
+      answer_relevance: 0,
       verdict: 'Unanswered',
       rubric_breakdown: Array.isArray(q.scoring_rubric)
         ? q.scoring_rubric.map(r => ({ criterion: r.criterion, weight: r.weight, score: 0, comment: 'Question unanswered' }))
@@ -657,6 +737,8 @@ function evaluateSingleQuestion(
       max_score: 100,
       marks_awarded: 0,
       marks_deducted: 100,
+      technical_accuracy: 0,
+      answer_relevance: 10,
       verdict: 'Weak',
       rubric_breakdown: Array.isArray(q.scoring_rubric)
         ? q.scoring_rubric.map(r => ({ criterion: r.criterion, weight: r.weight, score: 0, comment: 'Candidate indicated they did not know the answer' }))
@@ -729,6 +811,10 @@ function evaluateSingleQuestion(
     answerStatus = 'incorrect';
   }
 
+  const answerRelevance = roundType === 'Aptitude & Logical Reasoning'
+    ? (finalScore >= 70 ? 100 : Math.max(20, finalScore))
+    : computeAnswerRelevanceScore(q, answerText, codeText);
+
   return {
     question_id: q.question_id,
     canonical_title: q.canonical_title || q.question_text.slice(0, 60),
@@ -744,6 +830,8 @@ function evaluateSingleQuestion(
     max_score: 100,
     marks_awarded: finalScore,
     marks_deducted: 100 - finalScore,
+    technical_accuracy: finalScore,
+    answer_relevance: answerRelevance,
     verdict: evalResult.verdict,
     rubric_breakdown: evalResult.rubric_breakdown || [],
     strengths: evalResult.strengths,
@@ -820,16 +908,16 @@ export async function evaluateInterview(
     const normCat = normalizeRoundCategory(roundName);
     const isMCQ = normCat === 'Aptitude & Logical Reasoning';
 
-    // Dimension breakdown
+    // Dimension breakdown (NO artificial score floors when unanswered or brief)
     const correctness = Math.round(
-      qList.reduce((acc, q) => acc + (q.score >= 60 ? q.score : q.score * 0.8), 0) / Math.max(1, qList.length)
+      qList.reduce((acc, q) => acc + (q.technical_accuracy ?? q.score), 0) / Math.max(1, qList.length)
     );
-    const technicalDepth = Math.round(
-      answeredList.reduce((acc, q) => acc + q.score, 0) / Math.max(1, answeredList.length || 1)
-    );
-    const problemSolving = Math.round(
-      qList.reduce((acc, q) => acc + (q.score >= 50 ? q.score : 30), 0) / Math.max(1, qList.length)
-    );
+    const technicalDepth = answeredList.length > 0
+      ? Math.round(answeredList.reduce((acc, q) => acc + q.score, 0) / answeredList.length)
+      : 0;
+    const problemSolving = answeredList.length > 0
+      ? Math.round(qList.reduce((acc, q) => acc + q.score, 0) / Math.max(1, qList.length))
+      : 0;
 
     const dimensions: RoundScorecard['dimensions'] = {
       correctness,
@@ -837,9 +925,10 @@ export async function evaluateInterview(
       problem_solving: problemSolving
     };
 
-    // Do NOT force communication score into objective MCQ rounds!
-    if (!isMCQ) {
-      dimensions.communication = Math.min(100, Math.max(30, Math.round(technicalDepth * 0.95 + 5)));
+    // Only include communication score in non-MCQ rounds when substantive spoken/written text exists
+    const roundNonMcqWords = answeredList.reduce((sum, q) => sum + (q.candidate_answer || '').trim().split(/\s+/).filter(Boolean).length, 0);
+    if (!isMCQ && answeredList.length > 0 && roundNonMcqWords >= 12) {
+      dimensions.communication = Math.min(100, Math.max(10, Math.round(technicalDepth * 0.9 + (roundNonMcqWords >= 35 ? 10 : 0))));
     }
 
     const roundStrengths: string[] = [];
@@ -882,6 +971,7 @@ export async function evaluateInterview(
 
   // 3. Overall Performance & Summary Metrics Calculation
   const totalQuestionsAsked = questionEvaluations.length;
+  const answeredCount = questionEvaluations.filter(q => q.is_answered).length;
   const correctCount = questionEvaluations.filter(q => q.answer_status === 'correct').length;
   const partiallyCorrectCount = questionEvaluations.filter(q => q.answer_status === 'partially_correct').length;
   const incorrectCount = questionEvaluations.filter(q => q.answer_status === 'incorrect').length;
@@ -892,13 +982,53 @@ export async function evaluateInterview(
 
   const summaryMetrics = {
     total_questions_asked: totalQuestionsAsked,
+    answered_count: answeredCount,
     correct_count: correctCount,
     partially_correct_count: partiallyCorrectCount,
     incorrect_count: incorrectCount,
     unanswered_count: unansweredCount,
+    evaluation_failed_count: 0,
     total_marks_awarded: totalMarksAwarded,
     total_marks_deducted: totalMarksDeducted,
     total_max_marks: totalMaxMarks
+  };
+
+  const overallTechnicalAccuracy = answeredCount > 0
+    ? Math.round(questionEvaluations.filter(q => q.is_answered).reduce((acc, q) => acc + (q.technical_accuracy ?? q.score), 0) / answeredCount)
+    : 0;
+  const overallAnswerRelevance = answeredCount > 0
+    ? Math.round(questionEvaluations.filter(q => q.is_answered).reduce((acc, q) => acc + (q.answer_relevance ?? 0), 0) / answeredCount)
+    : 0;
+
+  const substantiveNonMcq = questionEvaluations.filter(q => {
+    const isMcqRound = normalizeRoundCategory(q.round) === 'Aptitude & Logical Reasoning';
+    if (isMcqRound || !q.is_answered) return false;
+    return (q.candidate_answer || '').trim().split(/\s+/).filter(Boolean).length >= 8;
+  });
+  const totalCommWords = substantiveNonMcq.reduce((sum, q) => sum + (q.candidate_answer || '').trim().split(/\s+/).filter(Boolean).length, 0);
+  const communicationAssessment: InterviewAssessmentReport['communication_assessment'] =
+    substantiveNonMcq.length >= 2 && totalCommWords >= 25
+      ? {
+          status: 'evaluated',
+          score: Math.round(substantiveNonMcq.reduce((s, q) => s + q.score, 0) / substantiveNonMcq.length),
+          summary: `Evaluated across ${substantiveNonMcq.length} substantive spoken/written responses (${totalCommWords} total words).`
+        }
+      : {
+          status: 'insufficient_evidence',
+          score: null,
+          summary: `Insufficient non-MCQ spoken/written evidence (${substantiveNonMcq.length} substantive response(s), ${totalCommWords} words) to score communication reliably.`
+        };
+
+  const documentedRubric: InterviewAssessmentReport['documented_rubric'] = {
+    formula: 'Overall Score = (Sum of Question Marks 0–100) / Total Questions Asked; unanswered questions score 0.',
+    weights: {
+      'Aptitude & MCQ': '100% Exact Option / Quantitative Reasoning Verification',
+      'Coding / SQL': '45% Algorithmic/SQL Syntax Correctness, 30% Complexity, 25% Edge-Case Guards',
+      'Technical & Domain': 'Semantic Coverage of Expected Technical Concepts, Standards, and Follow-ups',
+      'HR & Behavioral': '40% STAR Methodology, 35% Competency Signals, 25% Measurable Outcome',
+      'Group Discussion': '40% Multi-Perspective Coverage, 35% Balanced Synthesis, 25% Articulation'
+    },
+    notes: 'All scores derive strictly from recorded session answers/code; communication score is omitted when non-MCQ evidence is insufficient.'
   };
 
   const overallScore = Math.round(
@@ -939,23 +1069,35 @@ export async function evaluateInterview(
     .slice(0, 2)
     .map(r => r.round_name);
 
-  // 5. Recommended Learning Roadmap
+  // 5. Recommended Learning Roadmap (Strictly Domain-Aligned)
+  const primaryDomain = resolveJobPrimaryDomain(role, '', parsedResume);
+  const DOMAIN_RESOURCES_LOOKUP: Record<string, string[]> = {
+    civil: ['ASCE Structural Library', 'Bentley STAAD.Pro Official Guides', 'IS 456 & Eurocode 2 Standards'],
+    mechanical: ['Ansys Innovation Courses', 'ASME Codes & Standards', 'Autodesk CAD & GD&T Academy'],
+    electrical: ['TI Precision Labs', 'IEEE Power & Energy Standards', 'KiCad & ETAP Reference Guides'],
+    ece: ['ARM Cortex-M Developer Docs', 'KiCad Hardware Layout Docs', 'Embedded Systems RTOS Curriculum'],
+    data: ['PostgreSQL Window Functions Manual', 'Pandas Official User Guide', 'dbt Analytics Engineering Guides'],
+    aiml: ['PyTorch Official Tutorials', 'Hugging Face Transformers Docs', 'Scikit-Learn User Guide'],
+    software: ['System Design Primer (GitHub)', 'PostgreSQL Official Manual', 'LeetCode Engineering Guides']
+  };
+  const domainResources = DOMAIN_RESOURCES_LOOKUP[primaryDomain] || DOMAIN_RESOURCES_LOOKUP.software;
+
   const recommendedRoadmap: RecommendedRoadmapItem[] = [];
   if (criticalSkillGaps.length > 0) {
     criticalSkillGaps.slice(0, 3).forEach((gap, idx) => {
       recommendedRoadmap.push({
         topic: gap,
-        action: `Complete 3 targeted exercises focusing on ${gap}`,
+        action: `Complete 3 targeted exercises and verification checks on ${gap} for ${role}`,
         timeline: `${(idx + 1) * 3} days`,
-        resources: ['LeetCode Discuss Study Guides', 'Designing Data-Intensive Applications', 'GeeksforGeeks Placement Tracks']
+        resources: domainResources
       });
     });
   } else {
     recommendedRoadmap.push({
-      topic: 'Advanced System Scalability',
-      action: 'Design distributed architectures handling 100k+ req/sec with active-active failover',
+      topic: `${role} Production Trade-Off Mastery`,
+      action: `Deliver a complete capstone audit & timed mock walkthrough tailored to ${company} ${role} standards`,
       timeline: '1 week',
-      resources: ['System Design Primer', 'AWS Architecture Center']
+      resources: domainResources
     });
   }
 
@@ -1045,6 +1187,11 @@ export async function evaluateInterview(
     overall_grade: overallGrade,
     hiring_decision: hiringDecision,
     hiring_summary: hiringSummary,
+    evaluation_status: 'complete',
+    technical_accuracy: overallTechnicalAccuracy,
+    answer_relevance: overallAnswerRelevance,
+    communication_assessment: communicationAssessment,
+    documented_rubric: documentedRubric,
     summary_metrics: summaryMetrics,
     round_scorecards: roundScorecards,
     question_evaluations: questionEvaluations,
@@ -1063,8 +1210,9 @@ export async function evaluateInterview(
     updated_at: new Date().toISOString()
   };
 
-  // Persist locally
+  // Persist locally & durably to Neon PostgreSQL
   persistLocalReport(finalReport);
+  await dbSaveAssessmentReport(finalReport);
 
   // Persist to Supabase if configured
   if (isSupabaseConfigured) {
@@ -1133,32 +1281,40 @@ export async function getAssessmentReport(
 
   if (reportsStore.has(reportId)) {
     report = reportsStore.get(reportId)!;
-  } else if (isSupabaseConfigured) {
-    try {
-      const client = getUserSupabase(context?.authToken);
-      const { data, error } = await client
-        .from('interview_assessment_reports')
-        .select('*')
-        .eq('id', reportId)
-        .maybeSingle();
+  } else {
+    const dbReport = await dbGetAssessmentReport(reportId);
+    if (dbReport) {
+      report = dbReport as InterviewAssessmentReport;
+      reportsStore.set(report.id, report);
+    } else if (isSupabaseConfigured) {
+      try {
+        const client = getUserSupabase(context?.authToken);
+        const { data, error } = await client
+          .from('interview_assessment_reports')
+          .select('*')
+          .eq('id', reportId)
+          .maybeSingle();
 
-      if (data && !error) {
-        report = data as any;
-        if (report) reportsStore.set(report.id, report);
-      }
-    } catch (e) {}
+        if (data && !error) {
+          report = data as any;
+          if (report) reportsStore.set(report.id, report);
+        }
+      } catch (e) {}
+    }
   }
 
   if (!report) return null;
 
-  // Zero-trust verification: authenticated user vs guest session token
+  // Zero-trust verification: authenticated user vs signed/token guest owner
   const isAuthedReport = report.user_id && report.user_id !== 'guest' && !report.user_id.startsWith('guest_') && !report.user_id.startsWith('guest-');
   if (isAuthedReport) {
-    if (!context?.requesterUid || context.requesterUid !== report.user_id) {
+    if (!context?.requesterUid || context.isGuest || context.requesterUid !== report.user_id) {
       throw new Error("FORBIDDEN: You do not have permission to view this authenticated candidate report.");
     }
   } else {
-    if (!context?.sessionToken || !report.session_token || report.session_token !== context.sessionToken) {
+    const matchesOwnerUid = Boolean(context?.requesterUid && report.user_id && context.requesterUid === report.user_id);
+    const matchesSessionTok = Boolean(context?.sessionToken && report.session_token && report.session_token === context.sessionToken);
+    if (!matchesOwnerUid && !matchesSessionTok) {
       throw new Error("FORBIDDEN: Invalid or mismatched guest session credentials.");
     }
     const createdAtMs = new Date(report.created_at || report.updated_at).getTime();
@@ -1177,25 +1333,40 @@ export async function getAssessmentReportBySession(
   sessionId: string,
   context?: SessionRequestContext
 ): Promise<InterviewAssessmentReport | null> {
+  const verifyReportAccess = (r: InterviewAssessmentReport) => {
+    const isAuthedReport = r.user_id && r.user_id !== 'guest' && !r.user_id.startsWith('guest_') && !r.user_id.startsWith('guest-');
+    if (isAuthedReport) {
+      if (!context?.requesterUid || context.isGuest || context.requesterUid !== r.user_id) {
+        throw new Error("FORBIDDEN: You do not have permission to view this authenticated candidate report.");
+      }
+    } else {
+      const matchesOwnerUid = Boolean(context?.requesterUid && r.user_id && context.requesterUid === r.user_id);
+      const matchesSessionTok = Boolean(context?.sessionToken && r.session_token && r.session_token === context.sessionToken);
+      if (!matchesOwnerUid && !matchesSessionTok) {
+        throw new Error("FORBIDDEN: Invalid or mismatched guest session credentials.");
+      }
+      const createdAtMs = new Date(r.created_at || r.updated_at).getTime();
+      if (Date.now() - createdAtMs > GUEST_REPORT_MAX_AGE_MS) {
+        throw new Error("FORBIDDEN: Guest assessment report token has expired.");
+      }
+    }
+  };
+
   // Check memory store
   for (const r of reportsStore.values()) {
     if (r.session_id === sessionId) {
-      const isAuthedReport = r.user_id && r.user_id !== 'guest' && !r.user_id.startsWith('guest_') && !r.user_id.startsWith('guest-');
-      if (isAuthedReport) {
-        if (!context?.requesterUid || context.requesterUid !== r.user_id) {
-          throw new Error("FORBIDDEN: You do not have permission to view this authenticated candidate report.");
-        }
-      } else {
-        if (!context?.sessionToken || !r.session_token || r.session_token !== context.sessionToken) {
-          throw new Error("FORBIDDEN: Invalid or mismatched guest session credentials.");
-        }
-        const createdAtMs = new Date(r.created_at || r.updated_at).getTime();
-        if (Date.now() - createdAtMs > GUEST_REPORT_MAX_AGE_MS) {
-          throw new Error("FORBIDDEN: Guest assessment report token has expired.");
-        }
-      }
+      verifyReportAccess(r);
       return r;
     }
+  }
+
+  // Check durable PostgreSQL store (Neon)
+  const dbRep = await dbGetAssessmentReportBySession(sessionId);
+  if (dbRep) {
+    const report = dbRep as InterviewAssessmentReport;
+    reportsStore.set(report.id, report);
+    verifyReportAccess(report);
+    return report;
   }
 
   // Check Supabase
@@ -1213,20 +1384,7 @@ export async function getAssessmentReportBySession(
       if (data && !error) {
         const report = data as InterviewAssessmentReport;
         reportsStore.set(report.id, report);
-        const isAuthedReport = report.user_id && report.user_id !== 'guest' && !report.user_id.startsWith('guest_') && !report.user_id.startsWith('guest-');
-        if (isAuthedReport) {
-          if (!context?.requesterUid || context.requesterUid !== report.user_id) {
-            throw new Error("FORBIDDEN: You do not have permission to view this authenticated candidate report.");
-          }
-        } else {
-          if (!context?.sessionToken || !report.session_token || report.session_token !== context.sessionToken) {
-            throw new Error("FORBIDDEN: Invalid or mismatched guest session credentials.");
-          }
-          const createdAtMs = new Date(report.created_at || report.updated_at).getTime();
-          if (Date.now() - createdAtMs > GUEST_REPORT_MAX_AGE_MS) {
-            throw new Error("FORBIDDEN: Guest assessment report token has expired.");
-          }
-        }
+        verifyReportAccess(report);
         return report;
       }
     } catch (e: any) {
@@ -1235,5 +1393,32 @@ export async function getAssessmentReportBySession(
   }
 
   return null;
+}
+
+/**
+ * List assessment reports owned strictly by the verified requester UID
+ * (merges Neon PostgreSQL + in-memory cache sorted newest-first).
+ */
+export async function listAssessmentReportsByUser(userId: string, limit = 20): Promise<InterviewAssessmentReport[]> {
+  if (!userId) return [];
+  const merged = new Map<string, InterviewAssessmentReport>();
+
+  const dbReports = await dbListAssessmentReportsByUser(userId, limit);
+  for (const r of dbReports) {
+    if (r?.id) {
+      merged.set(r.id, r as InterviewAssessmentReport);
+      reportsStore.set(r.id, r as InterviewAssessmentReport);
+    }
+  }
+
+  for (const r of reportsStore.values()) {
+    if (r.user_id === userId) {
+      merged.set(r.id, r);
+    }
+  }
+
+  return Array.from(merged.values())
+    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
+    .slice(0, limit);
 }
 

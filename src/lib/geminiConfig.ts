@@ -29,7 +29,9 @@ export const GEMINI_FALLBACK_MODELS = [
 ] as const;
 
 export function getGeminiModelChain(preferredModel?: string): string[] {
-  const candidates = [preferredModel || GEMINI_PRIMARY_MODEL, ...GEMINI_FALLBACK_MODELS];
+  const base = preferredModel || GEMINI_PRIMARY_MODEL;
+  const prioritizedPrimary = base === 'gemini-3.6-flash' ? 'gemini-3.5-flash-lite' : base;
+  const candidates = [prioritizedPrimary, ...GEMINI_FALLBACK_MODELS, base];
   const seen = new Set<string>();
   const chain: string[] = [];
   for (const model of candidates) {

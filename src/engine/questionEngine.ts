@@ -3,8 +3,21 @@
 // Verified Public Reports -> Deep Resume Intelligence -> AI Predictions -> Canonical Set Persistence
 
 import { GoogleGenAI } from '@google/genai';
-import { GEMINI_PRIMARY_MODEL, executeGeminiWithRetry } from '../lib/geminiConfig';
+import {
+  GEMINI_PRIMARY_MODEL,
+  getGeminiModelChain,
+  supportsThinkingBudgetZero,
+  isGeminiAuthError,
+  executeGeminiWithRetry
+} from '../lib/geminiConfig';
 import { supabase, isSupabaseConfigured, getUserSupabase } from '../lib/supabaseServer';
+import {
+  dbSaveQuestionSet,
+  dbGetQuestionSet,
+  dbSaveInterviewSession,
+  dbGetInterviewSession,
+  dbGetSessionByQuestionSet
+} from '../lib/appPersistence';
 import { getVerifiedCompanyProfile } from './verifiedQuestionBank';
 import {
   getCompanyInterviewRounds,
@@ -236,6 +249,7 @@ export async function saveInterviewSession(
   };
 
   persistLocalSession(session);
+  await dbSaveInterviewSession(session);
 
   if (isSupabaseConfigured) {
     try {
@@ -273,19 +287,25 @@ export async function getInterviewSession(
   let s: InterviewSession | null = null;
   if (sessionsStore.has(sessionId)) {
     s = sessionsStore.get(sessionId)!;
-  } else if (isSupabaseConfigured) {
-    try {
-      const client = getUserSupabase(context?.authToken);
-      const { data, error } = await client
-        .from('interview_sessions')
-        .select('*')
-        .eq('id', sessionId)
-        .maybeSingle();
-      if (data && !error) {
-        s = data as any;
-        if (s) sessionsStore.set(s.id, s);
-      }
-    } catch (e) {}
+  } else {
+    const dbSession = await dbGetInterviewSession(sessionId);
+    if (dbSession) {
+      s = dbSession as InterviewSession;
+      sessionsStore.set(s.id, s);
+    } else if (isSupabaseConfigured) {
+      try {
+        const client = getUserSupabase(context?.authToken);
+        const { data, error } = await client
+          .from('interview_sessions')
+          .select('*')
+          .eq('id', sessionId)
+          .maybeSingle();
+        if (data && !error) {
+          s = data as any;
+          if (s) sessionsStore.set(s.id, s);
+        }
+      } catch (e) {}
+    }
   }
 
   if (!s) return null;
@@ -310,6 +330,15 @@ export async function getSessionByQuestionSet(
   for (const s of sessionsStore.values()) {
     if (s.question_set_id === questionSetId) {
       candidates.push(s);
+    }
+  }
+
+  if (candidates.length === 0) {
+    const dbSession = await dbGetSessionByQuestionSet(questionSetId, context?.requesterUid);
+    if (dbSession) {
+      const hydrated = dbSession as InterviewSession;
+      sessionsStore.set(hydrated.id, hydrated);
+      candidates.push(hydrated);
     }
   }
 
@@ -357,7 +386,14 @@ export async function getCanonicalQuestionSet(setId: string): Promise<InterviewQ
     return canonicalSetsStore.get(setId)!;
   }
 
-  // 2. Check Supabase database
+  // 2. Check durable PostgreSQL store (Neon)
+  const dbSet = await dbGetQuestionSet(setId);
+  if (dbSet) {
+    canonicalSetsStore.set(setId, dbSet as InterviewQuestionSet);
+    return dbSet as InterviewQuestionSet;
+  }
+
+  // 3. Check Supabase database
   if (isSupabaseConfigured) {
     try {
       const { data, error } = await supabase
@@ -572,6 +608,12 @@ export function isQuestionRelevantToJobDomain(
     }
   }
 
+  if (primaryDomain === 'data') {
+    const hasOffDomain =
+      /\b(verilog|vlsi|cmos|ferranti|substation|switchgear|reinforced concrete|is 456|solidworks|gd&t|thermodynamics|virtual dom|react hooks|usememo)\b/i.test(qNorm);
+    if (hasOffDomain) return false;
+  }
+
   return true;
 }
 
@@ -581,6 +623,7 @@ export function mapDomainToBranchLabel(domain: PrimaryJobDomain): string {
     case 'ece': return 'Electronics & Communication Engineering (ECE)';
     case 'civil': return 'Civil & Structural Engineering';
     case 'mechanical': return 'Mechanical Engineering';
+    case 'data': return 'Data Analytics & Business Intelligence';
     case 'aiml': return 'Artificial Intelligence & Machine Learning';
     case 'software':
     default:
@@ -942,6 +985,8 @@ async function generateAIPredictedQuestions(
           ? `CRITICAL DOMAIN RESTRICTION: This is a CIVIL & STRUCTURAL ENGINEERING interview. Prioritize structural analysis, RCC/steel design, IS 456/Eurocodes, geotechnical foundations, and STAAD.Pro/ETABS. NEVER generate software, ML, or DBMS questions.`
           : primaryDomain === 'mechanical'
           ? `CRITICAL DOMAIN RESTRICTION: This is a MECHANICAL ENGINEERING interview. Prioritize mechanics of materials, thermodynamics, fluid mechanics, GD&T, and CAD/FEA. NEVER generate software, ML, or DBMS questions.`
+          : primaryDomain === 'data'
+          ? `CRITICAL DOMAIN RESTRICTION: This is a DATA ANALYST & BUSINESS INTELLIGENCE interview. Prioritize SQL window functions, cohort/funnel analytics, A/B experimentation, KPI metrics, Pandas data cleaning, and Power BI/Tableau dashboards. NEVER generate hardware/civil/mechanical or unrelated web questions.`
           : `Focus on core technical competencies required for ${role} (${branchLabel}).`;
 
       const prompt = `You are a Principal Interviewer at ${comp} conducting a ${assignedRound} interview for the position of ${role} (${branchLabel}).
@@ -956,27 +1001,43 @@ Return strictly valid JSON with an array named "questions" containing 2 objects 
 - "expected_depth": "junior" | "mid" | "senior"
 - "reason_generated": Explanation of why ${comp} asks this for ${role}`;
 
-      const geminiRes = await executeGeminiWithRetry(
-        () => ai.models.generateContent({
-          model: GEMINI_PRIMARY_MODEL,
-          contents: prompt,
-          config: {
-            thinkingConfig: { thinkingBudget: 0 },
+      const modelChain = getGeminiModelChain();
+      let parsed: any = null;
+      for (const model of modelChain) {
+        try {
+          const genConfig: Record<string, any> = {
             responseMimeType: 'application/json',
             temperature: 0.3,
             maxOutputTokens: 2048
+          };
+          if (supportsThinkingBudgetZero(model)) {
+            genConfig.thinkingConfig = { thinkingBudget: 0 };
           }
-        }),
-        {
-          maxRetries: 2,
-          initialDelayMs: 1000,
-          timeoutMs: 8000,
-          operationName: 'QuestionEngineAI'
+          const geminiRes = await executeGeminiWithRetry(
+            () => ai.models.generateContent({
+              model,
+              contents: prompt,
+              config: genConfig
+            }),
+            {
+              maxRetries: 1,
+              initialDelayMs: 600,
+              timeoutMs: 8500,
+              operationName: `QuestionEngineAI(${model})`
+            }
+          );
+          let rawJson = (geminiRes.text || "").trim();
+          if (rawJson.startsWith("```json")) rawJson = rawJson.slice(7);
+          else if (rawJson.startsWith("```")) rawJson = rawJson.slice(3);
+          if (rawJson.endsWith("```")) rawJson = rawJson.slice(0, -3);
+          parsed = JSON.parse(rawJson.trim());
+          if (parsed) break;
+        } catch (modelErr: any) {
+          console.warn(`[QuestionEngine] Model ${model} failed:`, modelErr?.message || modelErr);
+          if (isGeminiAuthError(modelErr)) break;
         }
-      );
-      const jsonText = geminiRes.text?.trim() || "";
-      const parsed = JSON.parse(jsonText);
-      const qArray = Array.isArray(parsed) ? parsed : (parsed.questions || []);
+      }
+      const qArray = Array.isArray(parsed) ? parsed : (parsed?.questions || []);
 
       if (Array.isArray(qArray) && qArray.length > 0) {
         const geminiQuestions: CanonicalInterviewQuestion[] = qArray
@@ -1023,6 +1084,7 @@ Return strictly valid JSON with an array named "questions" containing 2 objects 
   const isAIEngineer = primaryDomain === 'aiml';
   const isElectrical = primaryDomain === 'electrical';
   const isECE = primaryDomain === 'ece';
+  const isDataAnalyst = primaryDomain === 'data';
   const isSoftware = primaryDomain === 'software';
   const isCivil = primaryDomain === 'civil';
   const isMechanical = primaryDomain === 'mechanical';
@@ -1172,6 +1234,29 @@ Return strictly valid JSON with an array named "questions" containing 2 objects 
         prediction_confidence: "high"
       }
     });
+  } else if (isDataAnalyst) {
+    predicted.push({
+      question_id: 'Q_PREDICT_TEMP',
+      question_text: `Write a SQL query for ${comp} using CTEs and window functions (ROW_NUMBER / LAG) to calculate month-over-month user retention and identify cohorts whose repeat conversion dropped by more than 15%.`,
+      company,
+      role,
+      branch: branchLabel,
+      round: assignedRound,
+      category: "AI_PREDICTED",
+      confidence: "high",
+      relevance_score: 94,
+      requires_coding: true,
+      coding_language: "sql",
+      what_we_look_for: "Clean CTE cohort grouping, DATE_TRUNC / month boundaries, LAG() window comparison, safe NULLIF division.",
+      follow_up_hint: "How would you handle users with multiple transactions in the same day without inflating counts?",
+      expected_depth: "junior",
+      time_limit_seconds: 180,
+      prediction_metadata: {
+        reason_generated: `Predicted SQL & Cohort Analytics task for ${role} at ${comp}`,
+        inputs_used: [`Company: ${comp}`, `Role: ${role}`, "SQL Window Functions & Cohort Analysis"],
+        prediction_confidence: "high"
+      }
+    });
   } else if (isSoftware) {
     predicted.push({
       question_id: 'Q_PREDICT_TEMP',
@@ -1216,6 +1301,7 @@ function getDomainPracticePool(
   const isCivil = primaryDomain === 'civil';
   const isMech = primaryDomain === 'mechanical';
   const isAIML = primaryDomain === 'aiml';
+  const isData = primaryDomain === 'data';
   const isECE = primaryDomain === 'ece';
   const isElec = primaryDomain === 'electrical';
 
@@ -1484,6 +1570,63 @@ function getDomainPracticePool(
     ];
   }
 
+  if (isData) {
+    return [
+      {
+        text: `Write a SQL query against an \`orders(order_id, customer_id, order_date, amount)\` table to find the top 3 customers by rolling 90-day spend in each region, excluding cancelled orders.`,
+        round: "Coding / Technical",
+        what_we_look_for: "CTEs, JOIN to customers table, SUM() OVER (PARTITION BY ...), DENSE_RANK(), NULL handling, edge cases on ties.",
+        hint: "Why choose DENSE_RANK() vs ROW_NUMBER() when two customers tie?",
+        requires_coding: true,
+        coding_language: "sql"
+      },
+      {
+        text: `Write a Python function using Pandas to clean an e-commerce dataset with duplicate transaction IDs, missing numeric revenue values, and mixed ISO date strings before computing weekly cohort retention.`,
+        round: "Coding / Technical",
+        what_we_look_for: "drop_duplicates(subset=...), pd.to_datetime(errors='coerce'), median/group imputation, groupby aggregation.",
+        hint: "When would you drop vs impute missing values without biasing mean revenue?",
+        requires_coding: true,
+        coding_language: "python"
+      },
+      {
+        text: `At ${company}, daily conversion rate dropped 12% overnight while total site traffic stayed flat. Walk me through your structured root-cause investigation across funnels, device segments, tracking telemetry, and A/B experiments.`,
+        round: "Project & Resume Deep Dive",
+        what_we_look_for: "MECE breakdown (telemetry bug, deployment, mix shift, funnel step drop, seasonality), segmented cohort slicing.",
+        hint: "How do you rule out logging/instrumentation failure before escalating to engineering?"
+      },
+      {
+        text: `Explain how you design and evaluate an A/B test at ${company}: sample size calculation, minimum detectable effect, p-value vs practical significance, and guarding against novelty effects or peeking.`,
+        round: "Coding / Technical",
+        what_we_look_for: "Statistical power (80%), alpha (0.05), sequential testing corrections, guardrail metrics, SRM checks.",
+        hint: "What is Sample Ratio Mismatch (SRM) and why does it invalidate experiment results?"
+      },
+      {
+        text: `How do you model a dimensional Star Schema for a multi-channel sales analytics warehouse, and what are Slowly Changing Dimensions (Type 1 vs Type 2)?`,
+        round: "Project & Resume Deep Dive",
+        what_we_look_for: "Fact vs dimension tables, surrogate keys, SCD Type 2 effective dates for historical accuracy, grain definition.",
+        hint: "How does defining table grain prevent accidental double-counting during joins?"
+      },
+      {
+        text: `Describe a BI dashboard or analytical report you built (Power BI, Tableau, or Excel). How did you translate ambiguous stakeholder questions into unambiguous KPIs?`,
+        round: "Project & Resume Deep Dive",
+        what_we_look_for: "KPI tree definition, visual hierarchy, drill-down filters, actionable business recommendations.",
+        hint: "Which single metric changed a decision for the stakeholder?"
+      },
+      {
+        text: `How do you optimize slow analytical SQL queries on multi-million-row event tables in Postgres or BigQuery (partitioning, indexing, selective projections, and materialized views)?`,
+        round: "Coding / Technical",
+        what_we_look_for: "EXPLAIN ANALYZE diagnostics, partition pruning, composite index selectivity, pre-aggregated summary tables.",
+        hint: "How does avoiding SELECT * impact columnar storage query costs and I/O?"
+      },
+      {
+        text: `Walk me through how you detect and treat Simpson's Paradox, survivorship bias, or multicollinearity when presenting customer churn insights at ${company}.`,
+        round: "Coding / Technical",
+        what_we_look_for: "Cohort stratification, confounding variable analysis, population weighting, clear visual explanations for non-technical leaders.",
+        hint: "Can an aggregate conversion rate rise while every underlying user segment falls?"
+      }
+    ];
+  }
+
   // Default Software / CSE Track (8 questions)
   return [
     {
@@ -1703,11 +1846,20 @@ async function generateRoundQuestionSlice(params: {
 
   const roundQuestions: CanonicalInterviewQuestion[] = [];
 
-  // Helper to deduplicate questions
+  // Helper to deduplicate questions cleanly (exact + near-duplicate base text check)
   const addIfUnique = (q: CanonicalInterviewQuestion): boolean => {
-    const norm = (q.question_text || '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
-    if (!norm || seenTexts.has(norm)) return false;
-    seenTexts.add(norm);
+    const clean = (q.question_text || '')
+      .replace(/\(Apply [^)]+\)|\(Contextualized for [^)]+\)/gi, '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]/g, '');
+    if (!clean || seenTexts.has(clean)) return false;
+    if (q.esco_skill) {
+      const escoKey = `esco:${q.esco_skill.toLowerCase().trim()}`;
+      if (seenTexts.has(escoKey)) return false;
+      seenTexts.add(escoKey);
+    }
+    seenTexts.add(clean);
     roundQuestions.push(q);
     return true;
   };
@@ -1779,7 +1931,8 @@ async function generateRoundQuestionSlice(params: {
       role,
       candidateSkills,
       targetRound,
-      limit: 5
+      limit: 5,
+      offset: roundOrder === 5 ? 5 : 0
     });
     for (const eq of escoQuestions) {
       if (roundQuestions.length >= targetCount) break;
@@ -1873,7 +2026,7 @@ async function generateRoundQuestionSlice(params: {
   if (roundQuestions.length < targetCount && totalGeminiUsed.count < maxGeminiAllowed) {
     const needed = Math.min(targetCount - roundQuestions.length, maxGeminiAllowed - totalGeminiUsed.count);
     if (needed > 0) {
-      const { questions: aiQuestions } = await generateAIPredictedQuestions(
+      const { questions: aiQuestions, isGeminiGenerated } = await generateAIPredictedQuestions(
         company,
         role,
         jd,
@@ -1896,12 +2049,14 @@ async function generateRoundQuestionSlice(params: {
           requires_coding: codingMeta.requires_coding,
           coding_language: codingMeta.coding_language,
           prediction_metadata: {
-            reason_generated: `Supplementary practice question generated for ${company} ${role} (${targetRound})`,
+            reason_generated: isGeminiGenerated
+              ? `Generated dynamically via Gemini AI for ${company} ${role} (${targetRound})`
+              : `Deterministic domain prediction for ${company} ${role} (${targetRound})`,
             inputs_used: [`Company: ${company}`, `Role: ${role}`, `Round: ${targetRound}`],
             prediction_confidence: 'high'
           }
         });
-        if (added) {
+        if (added && isGeminiGenerated) {
           totalGeminiUsed.count++;
         }
       }
@@ -1983,6 +2138,7 @@ async function generateRoundQuestionSlice(params: {
 export async function generateCanonicalQuestionSet(
   input: CanonicalQuestionGenerationInput
 ): Promise<InterviewQuestionSet> {
+  const genStartedAt = Date.now();
   const rawCompany = input.company?.trim() || "Amazon";
   const company = normalizeCompanyName(rawCompany);
   const role = input.role?.trim() || "Software Engineer";
@@ -2099,6 +2255,15 @@ export async function generateCanonicalQuestionSet(
     };
 
     persistLocalSet(finalSet);
+    await dbSaveQuestionSet(finalSet.set_id, finalSet.user_id || 'guest', finalSet.company, finalSet.role, finalSet);
+    console.log('[QuestionEngine] Telemetry', {
+      durationMs: Date.now() - genStartedAt,
+      company: finalSet.company,
+      role: finalSet.role,
+      primaryDomain,
+      totalQuestions: finalSet.questions.length,
+      provider: finalSet.provider
+    });
     return finalSet;
   }
 
@@ -2148,8 +2313,23 @@ export async function generateCanonicalQuestionSet(
     warnings
   };
 
-  // ── Step 5: Persist to Local Store and Supabase ────────────────────────────
+  // ── Step 5: Persist to Local Store, Neon DB, and Supabase ──────────────────
   persistLocalSet(finalSet);
+  await dbSaveQuestionSet(finalSet.set_id, finalSet.user_id || 'guest', finalSet.company, finalSet.role, finalSet);
+
+  const sourceCounts = finalSet.questions.reduce<Record<string, number>>((acc, q) => {
+    acc[q.category] = (acc[q.category] || 0) + 1;
+    return acc;
+  }, {});
+  console.log('[QuestionEngine] Telemetry', {
+    durationMs: Date.now() - genStartedAt,
+    company: finalSet.company,
+    role: finalSet.role,
+    primaryDomain,
+    totalQuestions: finalSet.questions.length,
+    sourceCounts,
+    provider: finalSet.provider
+  });
 
   if (isSupabaseConfigured) {
     try {

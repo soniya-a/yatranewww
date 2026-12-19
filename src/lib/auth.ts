@@ -11,6 +11,7 @@ export interface AppUser {
 
 let activeGetToken: (() => Promise<string | null>) | null = null;
 let activeSignOut: (() => Promise<void>) | null = null;
+let guestTokenPromise: Promise<string> | null = null;
 
 /**
  * Registers active Clerk auth handles so components can retrieve valid JWT tokens anywhere.
@@ -25,7 +26,7 @@ export const registerAuthHandlers = (
 
 /**
  * Obtains the active Bearer token for API authentication.
- * Prioritizes verified Clerk session tokens, then guest sessions, with legacy session fallback.
+ * Prioritizes verified Clerk session tokens, then server-signed guest tokens, with safe fallback.
  */
 export const getAuthToken = async (): Promise<string> => {
   if (activeGetToken) {
@@ -37,13 +38,47 @@ export const getAuthToken = async (): Promise<string> => {
     }
   }
 
-  // Check for guest user session
+  // Check cached signed guest token or mint one from the server
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
+      const cachedSigned = localStorage.getItem('yatra_guest_token');
+      const cachedExp = Number(localStorage.getItem('yatra_guest_token_exp') || '0');
+      if (cachedSigned && cachedSigned.startsWith('yatra_gst.') && cachedExp > Date.now() + 60_000) {
+        return cachedSigned;
+      }
+
       const guestRaw = localStorage.getItem('yatra_guest_user');
-      if (guestRaw) {
-        const parsed = JSON.parse(guestRaw);
-        if (parsed.uid) return String(parsed.uid);
+      const parsedGuest = guestRaw ? JSON.parse(guestRaw) : null;
+      const legacyUid = localStorage.getItem('guest_uid');
+
+      if (!guestTokenPromise) {
+        guestTokenPromise = fetch('/api/auth/guest-token', { method: 'POST' })
+          .then(async (res) => {
+            if (!res.ok) throw new Error('Guest token mint failed');
+            const data = await res.json();
+            if (data?.token && data?.uid) {
+              localStorage.setItem('yatra_guest_token', data.token);
+              localStorage.setItem('yatra_guest_token_exp', String(data.expiresAt || (Date.now() + 86400_000)));
+              if (!legacyUid) localStorage.setItem('guest_uid', data.uid);
+              return String(data.token);
+            }
+            throw new Error('Malformed guest token response');
+          })
+          .finally(() => {
+            guestTokenPromise = null;
+          });
+      }
+
+      try {
+        const signed = await guestTokenPromise;
+        if (signed) return signed;
+      } catch {
+        // Fallback for non-browser / offline callers
+        if (parsedGuest?.uid && String(parsedGuest.uid).startsWith('guest_')) return String(parsedGuest.uid);
+        if (legacyUid && legacyUid.startsWith('guest_')) return legacyUid;
+        const generatedGuest = `guest_${Date.now()}_local`;
+        localStorage.setItem('guest_uid', generatedGuest);
+        return generatedGuest;
       }
     }
   } catch {}
@@ -66,5 +101,7 @@ export const logoutUser = async (): Promise<void> => {
   clearUserSessionData();
   if (typeof window !== 'undefined' && window.localStorage) {
     localStorage.removeItem('yatra_guest_user');
+    localStorage.removeItem('yatra_guest_token');
+    localStorage.removeItem('yatra_guest_token_exp');
   }
 };

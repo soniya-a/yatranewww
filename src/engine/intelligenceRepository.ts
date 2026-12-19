@@ -1691,7 +1691,7 @@ export function normalizeCompanyName(company: string): string {
  * Strictly determines the primary technical domain of an interview from the selected job role and JD first.
  * Resume skills or keywords MUST NOT override the selected job role's primary technical domain.
  */
-export type PrimaryJobDomain = 'civil' | 'mechanical' | 'electrical' | 'ece' | 'aiml' | 'software';
+export type PrimaryJobDomain = 'civil' | 'mechanical' | 'electrical' | 'ece' | 'aiml' | 'data' | 'software';
 
 export function resolveJobPrimaryDomain(
   role?: string | null,
@@ -1716,6 +1716,9 @@ export function resolveJobPrimaryDomain(
   if (/\b(ece|electronics|embedded|vlsi|semiconductor|verilog|systemverilog|vhdl|fpga|asic|cmos|microcontroller|stm32|arm cortex|rtos|firmware|pcb|signal processing|telecom|rf)\b/i.test(roleNorm)) {
     return 'ece';
   }
+  if (/\b(data analyst|business intelligence|bi analyst|analytics engineer|data analytics|power bi|tableau|sql analyst|reporting analyst)\b/i.test(roleNorm)) {
+    return 'data';
+  }
   if (/\b(ai|ml|machine learning|deep learning|data scientist|nlp|computer vision|llm|generative ai)\b/i.test(roleNorm)) {
     return 'aiml';
   }
@@ -1736,6 +1739,9 @@ export function resolveJobPrimaryDomain(
   if (/\b(ece|embedded|vlsi|semiconductor|cmos|verilog|fpga|asic|microcontroller|rtos|i2c|spi|uart|pcb)\b/i.test(jdNorm)) {
     return 'ece';
   }
+  if (/\b(data analyst|business intelligence|power bi|tableau|kpi dashboard|looker|cohort analysis|a\/b testing|sql reporting)\b/i.test(jdNorm)) {
+    return 'data';
+  }
   if (/\b(machine learning|deep learning|pytorch|tensorflow|neural network|llm|rag)\b/i.test(jdNorm)) {
     return 'aiml';
   }
@@ -1753,6 +1759,7 @@ export function resolveJobPrimaryDomain(
   if (/\b(mechanical)\b/i.test(headlineText)) return 'mechanical';
   if (/\b(electrical|eee|power)\b/i.test(headlineText)) return 'electrical';
   if (/\b(ece|electronics|communication|vlsi|embedded)\b/i.test(headlineText)) return 'ece';
+  if (/\b(data analyst|business intelligence|analytics)\b/i.test(headlineText)) return 'data';
   if (/\b(ai|ml|machine learning|data science)\b/i.test(headlineText)) return 'aiml';
 
   const skillsText = `${candidateSkills || ''} ${Array.isArray(parsedResume?.skills) ? parsedResume.skills.map((s: any) => typeof s === 'string' ? s : s?.name || '').join(' ') : ''}`.toLowerCase();
@@ -1760,6 +1767,7 @@ export function resolveJobPrimaryDomain(
   if (/\b(solidworks|catia|thermodynamics|gd&t)\b/i.test(skillsText)) return 'mechanical';
   if (/\b(power systems|switchgear|etap|substation|transmission|transformer|single line diagram|plc|scada)\b/i.test(skillsText)) return 'electrical';
   if (/\b(verilog|vlsi|fpga|cmos|embedded c|microcontroller|rtos)\b/i.test(skillsText)) return 'ece';
+  if (/\b(power bi|tableau|looker|snowflake|excel pivot)\b/i.test(skillsText)) return 'data';
   if (/\b(pytorch|tensorflow|deep learning)\b/i.test(skillsText)) return 'aiml';
 
   return 'software';
@@ -2081,6 +2089,60 @@ export async function getCompanyInterviewRounds(
         round_order: 4,
         description: 'AI safety & ethics, cross-functional collaboration, research-to-production ownership, and communication',
         evidence_summary: 'Standard behavioral evaluation for AI/ML roles',
+        requires_gd: false,
+        requires_system_design: false,
+        is_active: true
+      }
+    ];
+  }
+
+  // 3D. Data Analytics & Business Intelligence track
+  if (primaryDomain === 'data') {
+    return [
+      {
+        id: 'rnd-data-1',
+        company: canonicalCompany,
+        role,
+        round_name: 'SQL, Data Modeling & Analytical Reasoning',
+        round_order: 1,
+        description: 'SQL window functions, joins, CTEs, star/snowflake schema design, and business metric calculations',
+        evidence_summary: 'Role-based round for Data Analyst & BI candidates',
+        requires_gd: false,
+        requires_system_design: false,
+        is_active: true
+      },
+      {
+        id: 'rnd-data-2',
+        company: canonicalCompany,
+        role,
+        round_name: 'Statistics, A/B Testing & Experimentation',
+        round_order: 2,
+        description: 'Hypothesis testing, p-values, statistical power, cohort/funnel analysis, and outlier handling',
+        evidence_summary: 'Role-based round for Data Analyst & BI candidates',
+        requires_gd: false,
+        requires_system_design: false,
+        is_active: true
+      },
+      {
+        id: 'rnd-data-3',
+        company: canonicalCompany,
+        role,
+        round_name: 'BI Visualization & Analytics Project Deep Dive',
+        round_order: 3,
+        description: 'Pandas/Python data cleaning, Power BI/Tableau dashboards, KPI definition, and executive communication',
+        evidence_summary: 'Role-based round for Data Analyst & BI candidates',
+        requires_gd: false,
+        requires_system_design: false,
+        is_active: true
+      },
+      {
+        id: 'rnd-data-4',
+        company: canonicalCompany,
+        role,
+        round_name: 'HR & Stakeholder Behavioral',
+        round_order: 4,
+        description: 'Stakeholder prioritization, translating business questions into data analyses, and communication clarity',
+        evidence_summary: 'Standard behavioral evaluation for Data Analytics roles',
         requires_gd: false,
         requires_system_design: false,
         is_active: true

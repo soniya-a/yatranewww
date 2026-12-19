@@ -10,6 +10,8 @@ export interface RoadmapItem {
   current_status: RoadmapItemStatus;
   learning_objective: string;
   practical_project: string; // Concrete project or task
+  practical_exercises?: string[];
+  measurable_milestone?: string;
   recommended_source: string; // Name of recommended source
   source_title: string;
   source_type: string;
@@ -21,6 +23,13 @@ export interface RoadmapPhase {
   phase_id: "0-3" | "3-6" | "6-9";
   phase_title: string;
   phase_objective: string;
+  duration?: string;
+  learning_objectives?: string[];
+  relevant_skills?: string[];
+  practical_exercises?: string[];
+  projects?: string[];
+  measurable_milestones?: string[];
+  verified_resources?: { title: string; url: string; type: string }[];
   items: RoadmapItem[];
 }
 

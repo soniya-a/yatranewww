@@ -1,10 +1,68 @@
 import { GoogleGenAI } from "@google/genai";
+import { z } from "zod";
 import {
   GEMINI_PRIMARY_MODEL,
   executeGeminiWithRetry,
   isGeminiAuthError,
   supportsThinkingBudgetZero,
 } from "../lib/geminiConfig";
+
+const RoadmapItemZodSchema = z.object({
+  id: z.string().optional(),
+  skill: z.string().min(1),
+  priority: z.string().optional().default("High"),
+  why_needed: z.string().optional(),
+  evidence: z.string().optional(),
+  current_status: z.string().optional().default("Missing"),
+  learning_objective: z.string().optional(),
+  practical_project: z.string().optional(),
+  practical_exercises: z.array(z.string()).optional(),
+  measurable_milestone: z.string().optional(),
+  recommended_source: z.string().optional(),
+  source_title: z.string().optional(),
+  source_type: z.string().optional(),
+  source_url: z.string().optional(),
+  source_reason: z.string().optional(),
+});
+
+const RoadmapPhaseZodSchema = z.object({
+  phase_id: z.string().optional(),
+  phase_title: z.string().optional(),
+  phase_objective: z.string().optional(),
+  duration: z.string().optional(),
+  learning_objectives: z.array(z.string()).optional(),
+  relevant_skills: z.array(z.string()).optional(),
+  practical_exercises: z.array(z.string()).optional(),
+  projects: z.array(z.string()).optional(),
+  measurable_milestones: z.array(z.string()).optional(),
+  items: z.array(RoadmapItemZodSchema).min(1),
+});
+
+const RoadmapResponseZodSchema = z.object({
+  target_summary: z.object({
+    company: z.string().optional(),
+    role: z.string().optional(),
+    domain: z.string().optional(),
+    match_score: z.number().optional(),
+    total_required_skills: z.number().optional(),
+    matched_skills_count: z.number().optional(),
+    gap_count: z.number().optional(),
+  }).optional(),
+  current_skills: z.array(z.string()).optional(),
+  priority_skill_gaps: z.array(z.object({
+    skill: z.string().min(1),
+    priority: z.string().optional().default("High"),
+    status: z.string().optional().default("Missing"),
+    why_gap_exists: z.string(),
+    evidence_source: z.string(),
+    interview_evidence: z.string().optional(),
+  })).optional(),
+  phases: z.object({
+    phase_0_3: RoadmapPhaseZodSchema,
+    phase_3_6: RoadmapPhaseZodSchema,
+    phase_6_9: RoadmapPhaseZodSchema,
+  }),
+});
 import { COMPANIES_REGISTRY } from "../data/companiesRegistry";
 import {
   CareerIntelligenceRoadmap,
@@ -485,6 +543,11 @@ function buildDeterministicPhaseItem(
       current_status: status,
       learning_objective: `Build solid working fluency in ${skill} fundamentals, edge-case handling, and standard patterns.`,
       practical_project: `Create a reproducible ${normDomain.toUpperCase()} lab module demonstrating ${skill} with documented verification tests tailored to ${role} workflows.`,
+      practical_exercises: [
+        `Complete 3 focused drills applying ${skill} core concepts without external boilerplates`,
+        `Document failure cases and verification checks for ${skill}`
+      ],
+      measurable_milestone: `Pass self-written verification tests covering core ${skill} workflows and summarize trade-offs in 2 minutes.`,
       recommended_source: sourceEntry.title,
       source_title: verified.title,
       source_type: verified.type,
@@ -503,6 +566,11 @@ function buildDeterministicPhaseItem(
       current_status: status,
       learning_objective: `Integrate ${skill} with your existing skills (${(input.resumeSkills || []).slice(0, 3).join(", ") || "core stack"}) under realistic constraints.`,
       practical_project: `Build an end-to-end ${role} capstone milestone featuring ${skill}, benchmark metrics, and failure-mode documentation.`,
+      practical_exercises: [
+        `Build an end-to-end integration connecting ${skill} with real inputs/data`,
+        `Measure performance/reliability before and after optimizing ${skill}`
+      ],
+      measurable_milestone: `Deliver a working capstone component featuring ${skill} with repeatable benchmark metrics and documented design decisions.`,
       recommended_source: sourceEntry.title,
       source_title: verified.title,
       source_type: verified.type,
@@ -520,6 +588,11 @@ function buildDeterministicPhaseItem(
     current_status: status,
     learning_objective: `Demonstrate production trade-off reasoning, optimization, and architecture mastery in ${skill}.`,
     practical_project: `Deliver a portfolio-ready ${company}-style design review, reliability/performance audit, and timed mock-interview walkthrough covering ${skill}.`,
+    practical_exercises: [
+      `Conduct a timed 20-minute architecture & trade-off walkthrough on ${skill}`,
+      `Write a post-mortem / failure mitigation checklist for ${skill} under production load`
+    ],
+    measurable_milestone: `Score >= 75% on a timed ${role} technical/design mock interview covering ${skill}.`,
     recommended_source: sourceEntry.title,
     source_title: verified.title,
     source_type: verified.type,
@@ -582,8 +655,24 @@ export function generateDeterministicCareerRoadmap(
     `Mock Technical Interview & Portfolio Defense (${p1Skills[0] || role})`,
   ];
 
-  const phase_0_3: RoadmapPhase = {
+  const enrichPhaseEnvelope = (base: Omit<RoadmapPhase, "learning_objectives" | "relevant_skills" | "practical_exercises" | "projects" | "measurable_milestones" | "verified_resources"> & { duration: string }): RoadmapPhase => {
+    const uniqResources = Array.from(
+      new Map(base.items.map(i => [i.source_url, { title: i.source_title || i.recommended_source, url: i.source_url, type: i.source_type }])).values()
+    );
+    return {
+      ...base,
+      learning_objectives: base.items.map(i => i.learning_objective).filter(Boolean),
+      relevant_skills: Array.from(new Set(base.items.map(i => i.skill).filter(Boolean))),
+      practical_exercises: base.items.flatMap(i => i.practical_exercises || [`Practice exercise on ${i.skill}`]),
+      projects: base.items.map(i => i.practical_project).filter(Boolean),
+      measurable_milestones: base.items.map(i => i.measurable_milestone || `Demonstrate applied competency in ${i.skill}`).filter(Boolean),
+      verified_resources: uniqResources,
+    };
+  };
+
+  const phase_0_3: RoadmapPhase = enrichPhaseEnvelope({
     phase_id: "0-3",
+    duration: "Months 0–3 (Weeks 1–12)",
     phase_title: "0–3 MONTHS: Core Missing Skills & Fundamentals",
     phase_objective: "Master foundational gaps and bridge immediate technical prerequisites.",
     items: p1Skills.map((skill, idx) => {
@@ -599,10 +688,11 @@ export function generateDeterministicCareerRoadmap(
         gap?.evidence_source || "Job Description & Skill Gap Analysis"
       );
     }),
-  };
+  });
 
-  const phase_3_6: RoadmapPhase = {
+  const phase_3_6: RoadmapPhase = enrichPhaseEnvelope({
     phase_id: "3-6",
+    duration: "Months 3–6 (Weeks 13–24)",
     phase_title: "3–6 MONTHS: Intermediate Specialization & Practical Projects",
     phase_objective: "Implement domain-specific workflows and complete realistic project milestones.",
     items: p2Skills.map((skill, idx) => {
@@ -618,10 +708,11 @@ export function generateDeterministicCareerRoadmap(
         gap?.evidence_source || "Role Specialization Benchmark"
       );
     }),
-  };
+  });
 
-  const phase_6_9: RoadmapPhase = {
+  const phase_6_9: RoadmapPhase = enrichPhaseEnvelope({
     phase_id: "6-9",
+    duration: "Months 6–9 (Weeks 25–36)",
     phase_title: "6–9 MONTHS: Advanced Mastery & Interview Readiness",
     phase_objective: "Reach production-grade competence, portfolio readiness, and company-specific interview polish.",
     items: p3Skills.map((skill, idx) =>
@@ -636,7 +727,7 @@ export function generateDeterministicCareerRoadmap(
         interviewEvidence.length > 0 ? "Mock Interview Evaluation" : "Company Hiring Rubric"
       )
     ),
-  };
+  });
 
   const phases = { phase_0_3, phase_3_6, phase_6_9 };
   const sourceStats = countRoadmapSources(phases);
@@ -860,7 +951,7 @@ Return ONLY valid JSON matching this schema:
 }`;
 
   const modelChain = getRoadmapModelChain();
-  let parsed: any = null;
+  let parsed: z.infer<typeof RoadmapResponseZodSchema> | null = null;
   let usedModel = GEMINI_PRIMARY_MODEL;
   let lastErrorMessage = "";
 
@@ -887,13 +978,15 @@ Return ONLY valid JSON matching this schema:
         }
       );
 
-      const candidateParsed = parseRoadmapJsonText(response.text || "");
-      if (candidateParsed && candidateParsed.phases) {
-        parsed = candidateParsed;
+      const rawParsed = parseRoadmapJsonText(response.text || "");
+      const validation = RoadmapResponseZodSchema.safeParse(rawParsed);
+      if (validation.success) {
+        parsed = validation.data;
         usedModel = model;
         break;
       }
-      lastErrorMessage = `Model ${model} returned incomplete roadmap JSON.`;
+      lastErrorMessage = `Model ${model} schema validation failed (${validation.error.issues[0]?.path.join('.') || 'root'}: ${validation.error.issues[0]?.message || 'invalid'}).`;
+      console.warn(`[RoadmapEngine] ${lastErrorMessage}`);
     } catch (err: any) {
       lastErrorMessage = err?.message || String(err);
       console.warn(`[RoadmapEngine] Model ${model} failed: ${lastErrorMessage}`);
@@ -913,7 +1006,7 @@ Return ONLY valid JSON matching this schema:
     );
   }
 
-  // Deterministic baseline used to backfill any empty phase from Gemini
+  // Deterministic baseline used to backfill any empty phase or missing array fields
   const fallbackBaseline = generateDeterministicCareerRoadmap(input);
 
   const postProcessPhase = (
@@ -924,28 +1017,54 @@ Return ONLY valid JSON matching this schema:
     const items: RoadmapItem[] = rawItems.length > 0
       ? rawItems.map((raw: any, index: number) => {
           const verified = normalizeVerifiedUrl(raw.source_url, normDomain, raw.skill || "Technical Skill");
+          const skillName = raw.skill || "Core Skill";
           return {
             id: raw.id || `${fallbackPhase.phase_id}-${index + 1}`,
-            skill: raw.skill || "Core Skill",
+            skill: skillName,
             priority: (["Critical", "High", "Medium"].includes(raw.priority) ? raw.priority : "High") as any,
             why_needed: raw.why_needed || `This skill is required because the selected ${role} JD at ${company} requires core competence in this area.`,
             evidence: raw.evidence || `Required by ${company} ${role} specification.`,
             current_status: (["Strong", "Partial", "Missing"].includes(raw.current_status) ? raw.current_status : "Missing") as any,
-            learning_objective: raw.learning_objective || `Attain proficiency in ${raw.skill || "core concepts"}.`,
-            practical_project: raw.practical_project || `Build a structured implementation proving competence in ${raw.skill || "technology"}.`,
+            learning_objective: raw.learning_objective || `Attain proficiency in ${skillName}.`,
+            practical_project: raw.practical_project || `Build a structured implementation proving competence in ${skillName}.`,
+            practical_exercises: Array.isArray(raw.practical_exercises) && raw.practical_exercises.length > 0
+              ? raw.practical_exercises
+              : [`Hands-on focused drill applying ${skillName}`, `Benchmark and edge-case review for ${skillName}`],
+            measurable_milestone: raw.measurable_milestone || `Complete reproducible verification project and explain ${skillName} trade-offs.`,
             recommended_source: raw.recommended_source || verified.title,
             source_title: raw.source_title || verified.title,
             source_type: raw.source_type || verified.type,
             source_url: verified.url,
-            source_reason: raw.source_reason || `Authoritative reference for ${raw.skill || "this technology"}.`
+            source_reason: raw.source_reason || `Authoritative reference for ${skillName}.`
           };
         })
       : fallbackPhase.items;
+
+    const uniqResources = Array.from(
+      new Map(items.map(i => [i.source_url, { title: i.source_title || i.recommended_source, url: i.source_url, type: i.source_type }])).values()
+    );
 
     return {
       phase_id: (phase?.phase_id || fallbackPhase.phase_id) as any,
       phase_title: phase?.phase_title || fallbackPhase.phase_title,
       phase_objective: phase?.phase_objective || fallbackPhase.phase_objective,
+      duration: phase?.duration || fallbackPhase.duration || `Phase ${fallbackPhase.phase_id} Months`,
+      learning_objectives: Array.isArray(phase?.learning_objectives) && phase.learning_objectives.length > 0
+        ? phase.learning_objectives
+        : items.map(i => i.learning_objective).filter(Boolean),
+      relevant_skills: Array.isArray(phase?.relevant_skills) && phase.relevant_skills.length > 0
+        ? phase.relevant_skills
+        : Array.from(new Set(items.map(i => i.skill).filter(Boolean))),
+      practical_exercises: Array.isArray(phase?.practical_exercises) && phase.practical_exercises.length > 0
+        ? phase.practical_exercises
+        : items.flatMap(i => i.practical_exercises || []),
+      projects: Array.isArray(phase?.projects) && phase.projects.length > 0
+        ? phase.projects
+        : items.map(i => i.practical_project).filter(Boolean),
+      measurable_milestones: Array.isArray(phase?.measurable_milestones) && phase.measurable_milestones.length > 0
+        ? phase.measurable_milestones
+        : items.map(i => i.measurable_milestone || `Demonstrate applied mastery in ${i.skill}`),
+      verified_resources: uniqResources,
       items
     };
   };
@@ -977,7 +1096,18 @@ Return ONLY valid JSON matching this schema:
     },
     current_skills: resumeSkills,
     priority_skill_gaps: Array.isArray(parsed?.priority_skill_gaps) && parsed.priority_skill_gaps.length > 0
-      ? parsed.priority_skill_gaps
+      ? parsed.priority_skill_gaps.map(g => {
+          const pLow = String(g.priority || "").toLowerCase();
+          const sLow = String(g.status || "").toLowerCase();
+          return {
+            skill: g.skill,
+            priority: (pLow === "critical" ? "Critical" : pLow === "medium" ? "Medium" : "High") as "Critical" | "High" | "Medium",
+            status: (sLow === "strong" ? "Strong" : sLow === "partial" ? "Partial" : "Missing") as "Strong" | "Partial" | "Missing",
+            why_gap_exists: g.why_gap_exists,
+            evidence_source: g.evidence_source,
+            interview_evidence: g.interview_evidence,
+          };
+        })
       : computedGaps,
     phases,
     interview_insights: interviewEvidence && interviewEvidence.length > 0 ? {

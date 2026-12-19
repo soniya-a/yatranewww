@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { CareerIntelligenceRoadmap, RoadmapPhase, RoadmapItem, SkillGapItem } from "../types/careerRoadmap";
 import { supabase } from "../lib/supabase";
+import { getAuthToken as acquireAppAuthToken } from "../lib/auth";
 
 interface CareerRoadmapViewProps {
   candidateProfile: any;
@@ -72,11 +73,8 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
     }
     const { data: { session } } = await supabase.auth.getSession();
     const uid = session?.user?.id || localStorage.getItem("guest_uid") || "guest-user-123";
-    const token = session?.access_token || localStorage.getItem("guest_token") || (() => {
-      const payload = { user_id: uid };
-      const payloadB64 = btoa(JSON.stringify(payload)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-      return `header.${payloadB64}.signature`;
-    })();
+    const appToken = await acquireAppAuthToken().catch(() => "");
+    const token = session?.access_token || appToken;
     return { uid, token };
   };
 
@@ -339,10 +337,16 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
                 >
                   {roadmap.source_metadata.generation_mode === "gemini"
                     ? `AI Generated (${roadmap.source_metadata.model})`
-                    : "Verified Domain Engine"}
+                    : "Deterministic Fallback (Verified Domain Engine)"}
                 </span>
               )}
             </div>
+
+            {roadmap?.source_metadata?.generation_mode === "deterministic_fallback" && roadmap.source_metadata.fallback_reason && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                <strong className="font-bold">Deterministic Fallback Mode:</strong> {roadmap.source_metadata.fallback_reason}
+              </div>
+            )}
 
             <h1 className="text-2xl md:text-3xl font-extrabold text-[#0f172a]">
               {targetRole}
@@ -542,23 +546,64 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
             return (
               <div className="space-y-6">
                 {/* Phase Overview Header */}
-                <div className="bg-gradient-to-r from-slate-900 to-[#1e293b] text-white p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400">
-                      Phase Focus
-                    </span>
-                    <h3 className="text-lg font-bold text-white mt-0.5">
-                      {currentPhaseData.phase_title}
-                    </h3>
-                    <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
-                      {currentPhaseData.phase_objective}
-                    </p>
+                <div className="bg-gradient-to-r from-slate-900 to-[#1e293b] text-white p-6 rounded-2xl space-y-4 shadow-sm">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400">
+                          Phase Focus
+                        </span>
+                        {currentPhaseData.duration && (
+                          <span className="px-2 py-0.5 rounded bg-blue-500/20 border border-blue-400/30 text-[10px] font-bold text-blue-200">
+                            {currentPhaseData.duration}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-lg font-bold text-white mt-0.5">
+                        {currentPhaseData.phase_title}
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
+                        {currentPhaseData.phase_objective}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-bold text-white">
+                        {currentPhaseData.items?.length || 0} Core Competencies
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <span className="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-bold text-white">
-                      {currentPhaseData.items?.length || 0} Core Competencies
-                    </span>
-                  </div>
+
+                  {/* Phase Summary Strip: Relevant Skills & Measurable Milestones */}
+                  {(currentPhaseData.relevant_skills?.length || currentPhaseData.measurable_milestones?.length) ? (
+                    <div className="pt-3 border-t border-white/10 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                      {currentPhaseData.relevant_skills && currentPhaseData.relevant_skills.length > 0 && (
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
+                            Target Phase Skills
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {currentPhaseData.relevant_skills.map((s, i) => (
+                              <span key={i} className="px-2 py-0.5 rounded bg-white/10 text-slate-100 text-[11px] font-medium">
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {currentPhaseData.measurable_milestones && currentPhaseData.measurable_milestones.length > 0 && (
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
+                            Measurable Milestones
+                          </span>
+                          <ul className="space-y-1 text-slate-200 text-[11px] list-disc list-inside">
+                            {currentPhaseData.measurable_milestones.slice(0, 3).map((m, i) => (
+                              <li key={i}>{m}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Structured Items Grid */}
@@ -625,15 +670,32 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Detail 3: Practical Project / Task */}
-                      <div className="p-3.5 rounded-xl bg-blue-50/40 border border-blue-100">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700 mb-1">
+                      {/* Detail 3: Practical Project / Task, Exercises & Milestone */}
+                      <div className="p-3.5 rounded-xl bg-blue-50/40 border border-blue-100 space-y-2">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700">
                           <Layers className="w-4 h-4" />
                           Practical Hands-on Project / Task
                         </div>
                         <p className="text-xs text-slate-700 leading-relaxed">
                           {item.practical_project}
                         </p>
+                        {item.practical_exercises && item.practical_exercises.length > 0 && (
+                          <div className="pt-1.5 border-t border-blue-100/80">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-800 block mb-1">
+                              Practical Exercises
+                            </span>
+                            <ul className="space-y-0.5 text-[11px] text-slate-700 list-disc list-inside">
+                              {item.practical_exercises.map((ex, exIdx) => (
+                                <li key={exIdx}>{ex}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {item.measurable_milestone && (
+                          <div className="pt-1.5 border-t border-blue-100/80 text-[11px] text-emerald-800 font-medium">
+                            <strong className="font-bold">Milestone Check:</strong> {item.measurable_milestone}
+                          </div>
+                        )}
                       </div>
 
                       {/* Detail 4: Verified Clickable Source Link */}

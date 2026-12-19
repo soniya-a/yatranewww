@@ -383,12 +383,15 @@ export interface QuestionEvaluation {
     error?: string;
   };
   is_answered: boolean;
-  answer_status?: 'correct' | 'partially_correct' | 'incorrect' | 'unanswered';
+  answer_status?: 'correct' | 'partially_correct' | 'incorrect' | 'unanswered' | 'evaluation_failed';
   score: number;                     // 0 - 100
   max_score: number;                 // 100
   marks_awarded?: number;            // 0 - 100
   marks_deducted?: number;           // 0 - 100
-  verdict: 'Excellent' | 'Good' | 'Average' | 'Weak' | 'Unanswered';
+  technical_accuracy?: number;       // 0 - 100
+  answer_relevance?: number;         // 0 - 100
+  communication_note?: string;
+  verdict: 'Excellent' | 'Good' | 'Average' | 'Weak' | 'Unanswered' | 'Evaluation Unavailable';
   rubric_breakdown?: RubricCriterionScore[];
   strengths: string[];
   missing_concepts: string[];
@@ -459,10 +462,12 @@ export interface ProctoringReport {
 
 export interface ReportSummaryMetrics {
   total_questions_asked: number;
+  answered_count?: number;
   correct_count: number;
   partially_correct_count: number;
   incorrect_count: number;
   unanswered_count: number;
+  evaluation_failed_count?: number;
   total_marks_awarded: number;
   total_marks_deducted: number;
   total_max_marks: number;
@@ -480,6 +485,19 @@ export interface InterviewAssessmentReport {
   overall_grade: 'A+' | 'A' | 'B+' | 'B' | 'C' | 'D';
   hiring_decision: 'Strong Hire' | 'Hire' | 'Lean Hire' | 'Hold' | 'Reject';
   hiring_summary: string;
+  evaluation_status?: 'complete' | 'partial' | 'evaluation_unavailable';
+  technical_accuracy?: number;
+  answer_relevance?: number;
+  communication_assessment?: {
+    status: 'evaluated' | 'insufficient_evidence';
+    score: number | null;
+    summary: string;
+  };
+  documented_rubric?: {
+    formula: string;
+    weights: Record<string, string>;
+    notes: string;
+  };
   summary_metrics?: ReportSummaryMetrics;
   round_scorecards: Record<string, RoundScorecard>;
   question_evaluations: QuestionEvaluation[];

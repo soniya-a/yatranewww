@@ -11,12 +11,18 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useClerk, useUser, useAuth } from "@clerk/react";
-import { supabase, clearUserSessionData } from "../lib/supabase";
+import { supabase, clearUserSessionData, isSupabaseConfigured } from "../lib/supabase";
 import { logoutUser, getAuthToken } from "../lib/auth";
 import { LiveJobsView } from "../components/LiveJobsView";
 import { CompanyIntelligenceModal } from "../components/interview/CompanyIntelligenceModal";
 import { CareerRoadmapView } from "../components/CareerRoadmapView";
-import { CandidateProfile } from "../types/candidateProfile";
+import {
+  CandidateProfile,
+  SharedCandidateContext,
+  resolveEffectiveDomain,
+  buildSharedCandidateContext,
+  computeContextFingerprint
+} from "../types/candidateProfile";
 import { buildCanonicalProfile } from "../lib/profile/candidateProfileBuilder";
 import { ResumeIntelligenceDashboard } from "../components/ResumeIntelligenceDashboard";
 import { ResumeIntelligenceData } from "../lib/resume/resumeSchema";
@@ -91,6 +97,8 @@ interface SavedInterviewReport {
   strengths: string[];
   weaknesses: string[];
   transcript?: { role: string; text: string }[];
+  hiring_decision?: string;
+  percentile_estimate?: number;
 }
 
 // ── Main Component ────────────────────────────────────────────────────────────
@@ -121,6 +129,7 @@ export default function Home() {
   const [selectedCompany, setSelectedCompany] = useState("");
   const [selectedRole, setSelectedRole] = useState("");
   const [selectedCanonicalSetId, setSelectedCanonicalSetId] = useState<string>("");
+  const [sharedCandidateContext, setSharedCandidateContext] = useState<SharedCandidateContext | null>(null);
   const [showDeepMatchModal, setShowDeepMatchModal] = useState(false);
   const [deepMatchResult, setDeepMatchResult] = useState<any>(null);
   const [isMatchingCompanies, setIsMatchingCompanies] = useState(false);
@@ -298,6 +307,13 @@ export default function Home() {
       }
     } catch (_) {}
   }, []);
+
+  // Ensure roadmap tab always sees freshly saved interview evaluations from DB & localStorage
+  useEffect(() => {
+    if (activeTab === "roadmap") {
+      fetchInterviewReports();
+    }
+  }, [activeTab]);
 
   // ── Business Logic Handlers (all preserved exactly) ──────────────────────
 
@@ -578,42 +594,156 @@ export default function Home() {
 
   const fetchInterviewReports = async () => {
     setIsLoadingReports(true);
-    const { session, uid } = await getAuthContext();
+    const { session, uid, token } = await getAuthContext();
     try {
-      if (session?.user && !localStorage.getItem("guest_session")) {
-        const { data, error } = await supabase
-          .from("interviews")
-          .select("*")
-          .eq("user_id", uid)
-          .order("created_at", { ascending: false });
-        if (error) throw error;
-        if (data && data.length > 0) {
-          const loaded = data.map(d => ({
-            id: d.id,
-            userId: d.user_id,
-            role: d.role,
-            company: d.company,
-            score: Number(d.score),
-            feedback: d.feedback,
-            strengths: d.strengths,
-            weaknesses: d.weaknesses,
-            transcript: d.transcript,
-            hiring_decision: d.hiring_decision,
-            percentile_estimate: Number(d.percentile_estimate),
-            createdAt: new Date(d.created_at).getTime()
-          })) as SavedInterviewReport[];
-          setSavedReports(loaded);
-          return;
-        }
-      }
+      const mergedMap = new Map<string, SavedInterviewReport>();
       const local = localStorage.getItem(`interviews_${uid}`);
-      if (local) setSavedReports(JSON.parse(local));
+      if (local) {
+        try {
+          const parsedLocal = JSON.parse(local);
+          if (Array.isArray(parsedLocal)) {
+            parsedLocal.forEach((r: any) => {
+              if (r?.id) mergedMap.set(r.id, r);
+            });
+          }
+        } catch {}
+      }
+
+      if (token) {
+        try {
+          const dbRes = await fetch("/api/interview/reports", {
+            headers: { "Authorization": `Bearer ${token}` }
+          });
+          if (dbRes.ok) {
+            const dbJson = await dbRes.json();
+            if (Array.isArray(dbJson?.reports)) {
+              dbJson.reports.forEach((rep: any) => {
+                const rid = rep.id || rep.report_id;
+                if (!rid) return;
+                const weaknesses: string[] = Array.isArray(rep.critical_skill_gaps) && rep.critical_skill_gaps.length > 0
+                  ? rep.critical_skill_gaps
+                  : Object.values(rep.round_scorecards || {}).flatMap((rc: any) => rc?.weaknesses || []).slice(0, 6);
+                const strengths: string[] = Object.values(rep.round_scorecards || {}).flatMap((rc: any) => rc?.strengths || []).slice(0, 6);
+                mergedMap.set(rid, {
+                  id: rid,
+                  userId: rep.user_id || uid,
+                  role: rep.role || "Engineer",
+                  company: rep.company || "Company",
+                  score: Number(rep.overall_score ?? 0),
+                  feedback: rep.executive_summary || "",
+                  strengths,
+                  weaknesses,
+                  transcript: [],
+                  hiring_decision: rep.overall_grade,
+                  percentile_estimate: Number(rep.overall_score ?? 0),
+                  createdAt: rep.created_at ? new Date(rep.created_at).getTime() : Date.now()
+                });
+              });
+            }
+          }
+        } catch {}
+      }
+
+      if (session?.user && !localStorage.getItem("guest_session") && isSupabaseConfigured) {
+        try {
+          const { data, error } = await supabase
+            .from("interviews")
+            .select("*")
+            .eq("user_id", uid)
+            .order("created_at", { ascending: false });
+          if (!error && data && data.length > 0) {
+            data.forEach((d: any) => {
+              mergedMap.set(d.id, {
+                id: d.id,
+                userId: d.user_id,
+                role: d.role,
+                company: d.company,
+                score: Number(d.score),
+                feedback: d.feedback,
+                strengths: d.strengths,
+                weaknesses: d.weaknesses,
+                transcript: d.transcript,
+                hiring_decision: d.hiring_decision,
+                percentile_estimate: Number(d.percentile_estimate),
+                createdAt: new Date(d.created_at).getTime()
+              });
+            });
+          }
+        } catch {}
+      }
+
+      const sorted = Array.from(mergedMap.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      setSavedReports(sorted);
     } catch (e) {
       const local = localStorage.getItem(`interviews_${uid}`);
       if (local) setSavedReports(JSON.parse(local));
     } finally {
       setIsLoadingReports(false);
     }
+  };
+
+  const syncSharedCandidateContext = async (params: {
+    targetRole: string;
+    company: string;
+    jobDescription?: string;
+    profileOverride?: CandidateProfile | null;
+    parseOverride?: any;
+  }): Promise<SharedCandidateContext | null> => {
+    const prof = params.profileOverride ?? candidateProfile;
+    const parsed = params.parseOverride ?? parseResult;
+    const cleanRole = (params.targetRole || "").trim();
+    if (!cleanRole) return null;
+
+    const skillsArr: string[] = Array.isArray(prof?.skills) && prof.skills.length > 0
+      ? prof.skills
+      : (Array.isArray(parsed?.skills) ? parsed.skills : (candidateSkills || "").split(",").map(s => s.trim()).filter(Boolean));
+
+    const localCtx = buildSharedCandidateContext({
+      profile: prof,
+      resumeIntelligence: parsed,
+      targetRole: cleanRole,
+      company: (params.company || "Target Employer").trim(),
+      jobDescription: params.jobDescription
+    });
+    setSharedCandidateContext(localCtx);
+
+    try {
+      const { token } = await getAuthContext();
+      const escoRes = await fetch("/api/esco/role-context", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetRole: cleanRole,
+          company: params.company || "Target Employer",
+          jobDescription: params.jobDescription || "",
+          resumeSkills: skillsArr,
+          engineeringBranch: prof?.domain || parsed?.branch || "unclassified",
+          education: prof?.educationRecords || parsed?.education || [],
+          experience: prof?.experienceRecords || parsed?.experience || [],
+          experienceYears: prof?.experienceYears ?? 0,
+          projects: prof?.projects || parsed?.projects || [],
+          candidateName: prof?.fullName || parsed?.profile?.name
+        })
+      });
+      if (escoRes.ok) {
+        const escoJson = await escoRes.json();
+        if (escoJson?.sharedContext) {
+          setSharedCandidateContext(escoJson.sharedContext);
+          if (token) {
+            fetch("/api/profile/context", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${token}`
+              },
+              body: JSON.stringify({ context: escoJson.sharedContext })
+            }).catch(() => {});
+          }
+          return escoJson.sharedContext as SharedCandidateContext;
+        }
+      }
+    } catch {}
+    return localCtx;
   };
 
   const handleParseResume = async (
@@ -687,10 +817,18 @@ export default function Home() {
       if (data.skills && data.skills.length > 0) {
         setCandidateSkills(data.skills.join(", "));
       }
+      const initialRole = data.matchingCompanies?.[0]?.role || data.matchingRoles?.[0] || selectedRole || "Software Engineer";
+      const initialCompany = data.matchingCompanies?.[0]?.company || selectedCompany || "Target Employer";
       if (data.matchingCompanies && data.matchingCompanies.length > 0) {
-        setSelectedRole(data.matchingCompanies[0].role);
-        setSelectedCompany(data.matchingCompanies[0].company);
+        setSelectedRole(initialRole);
+        setSelectedCompany(initialCompany);
       }
+      syncSharedCandidateContext({
+        targetRole: initialRole,
+        company: initialCompany,
+        profileOverride: canonical,
+        parseOverride: data
+      });
 
     } catch (error: any) {
       clearTimeout(timeoutHandle);
@@ -780,16 +918,28 @@ export default function Home() {
     const company = (job.company || selectedCompany || "").trim();
     const role = (job.title || selectedRole || "").trim();
 
-    setSelectedJobForInterview(job);
+    const effectiveRole = role || selectedJobForInterview?.title || selectedRole || "Software Engineer";
+    const resolvedCtx = await syncSharedCandidateContext({
+      targetRole: effectiveRole,
+      company: company || "Target Employer",
+      jobDescription: job.description || ""
+    });
+    const enrichedJob = {
+      ...job,
+      matchedSkills: (job.matchedSkills && job.matchedSkills.length > 0) ? job.matchedSkills : (resolvedCtx?.matchedSkills || []),
+      missingSkills: (job.missingSkills && job.missingSkills.length > 0) ? job.missingSkills : (resolvedCtx?.missingSkills || []),
+      skillCoveragePercent: resolvedCtx?.skillCoveragePercent ?? job.skillScore ?? job.matchScore
+    };
+    setSelectedJobForInterview(enrichedJob);
     try {
-      localStorage.setItem("yatra_selected_job", JSON.stringify(job));
+      localStorage.setItem("yatra_selected_job", JSON.stringify(enrichedJob));
     } catch (_) {}
     setActiveTab("interview");
     setInterviewSubView("prep");
     setIsLoadingInterview(true);
 
     try {
-      const { token } = await getAuthContext();
+      const { token, uid } = await getAuthContext();
 
       const res = await fetch("/api/interview/job-session", {
         method: "POST",
@@ -800,24 +950,24 @@ export default function Home() {
         body: JSON.stringify({
           candidateProfile: candidateProfile ? {
             skills: candidateProfile.skills,
-            targetRoles: candidateProfile.targetRoles,
-            domain: candidateProfile.domain,
+            targetRoles: [effectiveRole, ...(candidateProfile.targetRoles || [])],
+            domain: resolvedCtx?.effectiveDomain || candidateProfile.domain,
             experienceYears: candidateProfile.experienceYears,
             resumeTextSnippet: candidateProfile.rawResumeText?.substring(0, 500) || resumeInput.substring(0, 500),
           } : {
             skills: parseResult?.skills || [],
-            targetRoles: parseResult?.matchingRoles || [],
-            domain: getDomainFromProfile(),
+            targetRoles: [effectiveRole, ...(parseResult?.matchingRoles || [])],
+            domain: resolvedCtx?.effectiveDomain || getDomainFromProfile(),
             experienceYears: mlParseResult?.extractedYearsExp || 2,
             resumeTextSnippet: resumeInput.substring(0, 500),
           },
           selectedJob: {
-            title: role,
+            title: effectiveRole,
             company: company,
             description: job.description || "",
             location: job.location || "",
-            matchedSkills: job.matchedSkills || [],
-            missingSkills: job.missingSkills || [],
+            matchedSkills: enrichedJob.matchedSkills || [],
+            missingSkills: enrichedJob.missingSkills || [],
           }
         })
       });
@@ -827,37 +977,50 @@ export default function Home() {
         setInterviewSession(sessionData);
       }
 
-      // Generate Canonical Interview Question Set scoped to this exact job
-      if (company && role) {
+      // Generate Canonical Interview Question Set scoped to this exact job + candidate context fingerprint
+      if (company && effectiveRole) {
         try {
-          const { data: { session: authSession } } = await supabase.auth.getSession();
-          const effectiveUid = authSession?.user?.id || (typeof window !== 'undefined' ? localStorage.getItem("guest_uid") : null) || "guest-user-123";
+          const skillsArray = Array.isArray(candidateProfile?.skills)
+            ? candidateProfile.skills
+            : (candidateSkills || parseResult?.skills?.join(", ") || "").split(",").map(s => s.trim()).filter(Boolean);
+          const contextHash = computeContextFingerprint({
+            company,
+            role: effectiveRole,
+            domain: resolvedCtx?.effectiveDomain || getDomainFromProfile(),
+            skills: skillsArray,
+            jobDescription: job.description || ""
+          });
           const canRes = await fetch("/api/interview/generate-canonical-set", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              ...(token ? { "Authorization": `Bearer ${token}` } : {})
+            },
             body: JSON.stringify({
               company,
-              role,
+              role: effectiveRole,
               jobDescription: job.description || "",
               parsedResume: parseResult || candidateProfile || null,
-              user_id: effectiveUid
+              candidateSkills: skillsArray,
+              user_id: uid
             })
           });
           if (canRes.ok) {
             const canonicalData = await canRes.json();
             setSelectedCanonicalSetId(canonicalData.set_id);
             localStorage.setItem(`job_canonical_set_${jobId}`, canonicalData.set_id);
-            const candidateSkillsStr = Array.isArray(candidateProfile?.skills)
-              ? candidateProfile.skills.join(", ")
-              : (candidateSkills || parseResult?.skills?.join(", ") || "");
+            localStorage.setItem(`job_canonical_set_${jobId}_${contextHash}`, canonicalData.set_id);
+            const candidateSkillsStr = skillsArray.join(", ");
             persistActiveInterviewContext({
               jobId,
               company,
-              role,
+              role: effectiveRole,
               jobDescription: job.description || "",
               candidateSkills: candidateSkillsStr,
               setId: canonicalData.set_id,
               isVR: false,
+              contextHash,
+              sharedContext: resolvedCtx || undefined,
               resumeReference: parseResult || candidateProfile || null
             });
           }
@@ -889,8 +1052,25 @@ export default function Home() {
     setDirectInterviewTarget({ company, role });
 
     try {
-      // 1. Check if a canonical set is already generated and verified for this specific jobId
-      let targetSetId = localStorage.getItem(`job_canonical_set_${jobId}`) || "";
+      const { token, uid } = await getAuthContext();
+      const resolvedCtx = await syncSharedCandidateContext({
+        targetRole: role,
+        company,
+        jobDescription
+      });
+      const skillsArray = Array.isArray(candidateProfile?.skills)
+        ? candidateProfile.skills
+        : (candidateSkills || parseResult?.skills?.join(", ") || "").split(",").map(s => s.trim()).filter(Boolean);
+      const contextHash = computeContextFingerprint({
+        company,
+        role,
+        domain: resolvedCtx?.effectiveDomain || getDomainFromProfile(),
+        skills: skillsArray,
+        jobDescription
+      });
+
+      // 1. Check only for a context-matched canonical set (stale contexts are invalidated automatically)
+      let targetSetId = localStorage.getItem(`job_canonical_set_${jobId}_${contextHash}`) || "";
 
       if (targetSetId) {
         try {
@@ -899,12 +1079,11 @@ export default function Home() {
             targetSetId = "";
           } else {
             const checkData = await checkRes.json();
-            // Verify context isolation: ensure cached set matches this exact company and role
             if (
               checkData.company?.toLowerCase() !== company.toLowerCase() ||
               checkData.role?.toLowerCase() !== role.toLowerCase()
             ) {
-              targetSetId = ""; // Stale cross-job set discarded
+              targetSetId = "";
             }
           }
         } catch (e) {
@@ -912,20 +1091,21 @@ export default function Home() {
         }
       }
 
-      // 2. Generate a fresh canonical question set if none exists for this exact job
+      // 2. Generate a fresh canonical question set if cache missed or candidate context changed
       if (!targetSetId) {
-        const { data: { session: authSession } } = await supabase.auth.getSession();
-        const effectiveUid = authSession?.user?.id || (typeof window !== 'undefined' ? localStorage.getItem("guest_uid") : null) || "guest-user-123";
-
         const canRes = await fetch("/api/interview/generate-canonical-set", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { "Authorization": `Bearer ${token}` } : {})
+          },
           body: JSON.stringify({
             company,
             role,
             jobDescription,
             parsedResume: parseResult || candidateProfile || null,
-            user_id: effectiveUid
+            candidateSkills: skillsArray,
+            user_id: uid
           })
         });
 
@@ -936,12 +1116,17 @@ export default function Home() {
         const canonicalData = await canRes.json();
         targetSetId = canonicalData.set_id;
         localStorage.setItem(`job_canonical_set_${jobId}`, targetSetId);
+        localStorage.setItem(`job_canonical_set_${jobId}_${contextHash}`, targetSetId);
       }
 
-      // 3. Build & persist scoped context
-      const candidateSkillsStr = Array.isArray(candidateProfile?.skills)
-        ? candidateProfile.skills.join(", ")
-        : (candidateSkills || parseResult?.skills?.join(", ") || "");
+      // 3. Build & persist scoped context shared across Normal & VR interview modes
+      const candidateSkillsStr = skillsArray.join(", ");
+      const enrichedJob = {
+        ...job,
+        matchedSkills: (job.matchedSkills && job.matchedSkills.length > 0) ? job.matchedSkills : (resolvedCtx?.matchedSkills || []),
+        missingSkills: (job.missingSkills && job.missingSkills.length > 0) ? job.missingSkills : (resolvedCtx?.missingSkills || []),
+        skillCoveragePercent: resolvedCtx?.skillCoveragePercent ?? job.skillScore ?? job.matchScore
+      };
 
       const context: ActiveInterviewContext = {
         jobId,
@@ -951,11 +1136,13 @@ export default function Home() {
         candidateSkills: candidateSkillsStr,
         setId: targetSetId,
         isVR,
+        contextHash,
+        sharedContext: resolvedCtx || undefined,
         resumeReference: parseResult || candidateProfile || null
       };
 
       persistActiveInterviewContext(context);
-      setSelectedJobForInterview(job);
+      setSelectedJobForInterview(enrichedJob);
       setSelectedCanonicalSetId(targetSetId);
 
       // 4. Navigate directly to /interview with URL parameters AND state
@@ -971,13 +1158,25 @@ export default function Home() {
     }
   };
 
-  // Helper: detect domain from parse results
+  // Helper: detect domain prioritizing SELECTED TARGET ROLE before academic branch
   const getDomainFromProfile = (): string => {
-    // 1. Prioritize primary target role (matchingRoles[0]) - explicit target role takes precedence
+    const targetRoleTitle = (
+      selectedJobForInterview?.title ||
+      selectedRole ||
+      ""
+    ).trim();
+    if (targetRoleTitle) {
+      return resolveEffectiveDomain(
+        targetRoleTitle,
+        selectedJobForInterview?.description || "",
+        candidateProfile?.domain || parseResult?.branch
+      );
+    }
+
+    // Fallback: detected primary matching role from resume
     const primaryRole = (
       parseResult?.matchingRoles?.[0] ||
       mlParseResult?.role_matches?.[0] ||
-      selectedRole ||
       ""
     ).toLowerCase().trim();
 
@@ -1583,14 +1782,16 @@ export default function Home() {
                             </div>
                           </div>
 
-                          {/* Compatibility */}
-                          {selectedJobForInterview.matchScore && (
+                          {/* Deterministic Skill Coverage */}
+                          {(selectedJobForInterview.skillScore !== undefined || selectedJobForInterview.matchScore) && (
                             <div className="flex flex-col items-end">
                               <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200">
-                                <span className="text-2xl font-extrabold text-emerald-700">{selectedJobForInterview.matchScore}%</span>
+                                <span className="text-2xl font-extrabold text-emerald-700">
+                                  {selectedJobForInterview.skillScore ?? selectedJobForInterview.matchScore}%
+                                </span>
                                 <div className="text-right">
-                                  <div className="text-xs font-semibold text-emerald-600">Compatibility</div>
-                                  <div className="text-[10px] text-emerald-500 font-medium">Strong Match</div>
+                                  <div className="text-xs font-semibold text-emerald-600">Skill Coverage</div>
+                                  <div className="text-[10px] text-emerald-500 font-medium">Normalized Match</div>
                                 </div>
                               </div>
                             </div>
@@ -1840,9 +2041,9 @@ export default function Home() {
                   company: selectedCompany,
                   title: selectedRole,
                   role: selectedRole,
-                  description: "",
-                  matchedSkills: [],
-                  missingSkills: []
+                  description: sharedCandidateContext?.jobDescription || "",
+                  matchedSkills: sharedCandidateContext?.matchedSkills || [],
+                  missingSkills: sharedCandidateContext?.missingSkills || []
                 } : null)}
                 savedReports={savedReports}
                 onSelectTab={setActiveTab}
@@ -1850,6 +2051,11 @@ export default function Home() {
                   setSelectedJobForInterview(job);
                   setSelectedCompany(job.company);
                   setSelectedRole(job.title || job.role);
+                  syncSharedCandidateContext({
+                    targetRole: job.title || job.role || "",
+                    company: job.company || "",
+                    jobDescription: job.description || ""
+                  });
                 }}
                 getAuthContext={async () => {
                   const ctx = await getAuthContext();

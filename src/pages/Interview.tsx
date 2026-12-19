@@ -4,6 +4,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Mic, MicOff, Video, VideoOff, Clock, Send, Loader2, Award, ClipboardCheck, Sparkles, Check, CheckCircle, ChevronRight, BookOpen, AlertCircle, Sun, Volume2, ZoomIn, ZoomOut, Smartphone, Layers, Radio } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { supabase } from '../lib/supabase';
+import { getAuthToken } from '../lib/auth';
 import { VRScene } from "../components/VRScene";
 import { GeminiLiveClient } from '../lib/geminiLiveClient';
 import { 
@@ -544,6 +545,8 @@ export default function Interview() {
   // Pre-interview Instructions & Hardware Verification Modal State
   const [showPreInterviewModal, setShowPreInterviewModal] = useState<boolean>(true);
   const [showVREvidenceModal, setShowVREvidenceModal] = useState<boolean>(false);
+  const [showVrCodeModal, setShowVrCodeModal] = useState<boolean>(false);
+  const isGradingRef = useRef(false);
   const [micPermissionStatus, setMicPermissionStatus] = useState<'checking' | 'granted' | 'denied'>('checking');
   const [cameraPermissionStatus, setCameraPermissionStatus] = useState<'checking' | 'granted' | 'denied'>('checking');
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -1055,19 +1058,13 @@ export default function Interview() {
     let client: GeminiLiveClient | null = null;
     const initGemini = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        const uid = session?.user?.id || localStorage.getItem("guest_uid") || "guest-user-123";
-        const token = session?.access_token || (() => {
-          const payload = { user_id: uid };
-          const payloadB64 = btoa(JSON.stringify(payload)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-          return `header.${payloadB64}.signature`;
-        })();
+        const token = await getAuthToken();
 
         const res = await fetch('/api/interview/live-token', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
           }
         });
 
@@ -1234,6 +1231,9 @@ export default function Interview() {
     const payload = {
       session_id: currentSessId,
       question_set_id: currentSetId,
+      company: targetCompany,
+      role: targetRole,
+      interview_mode: isVRActive ? 'vr' : 'normal',
       current_question_id: qId,
       current_question_order: qOrder,
       answers: updatedAnswers,
@@ -1258,9 +1258,9 @@ export default function Interview() {
       if (storedToken) {
         headers['x-session-token'] = storedToken;
       }
-      const { data: { session: authSession } } = await supabase.auth.getSession();
-      if (authSession?.access_token) {
-        headers['Authorization'] = `Bearer ${authSession.access_token}`;
+      const token = await getAuthToken();
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
       }
 
       const saveRes = await fetch('/api/interview/session/save', {
@@ -1293,16 +1293,19 @@ export default function Interview() {
 
     try {
       let targetSetId = activeSetId;
+      const authToken = await getAuthToken();
 
       // If no setId was passed from Home, request a canonical question set for the selected company/role
       if (!targetSetId) {
         console.log(`[Interview] No activeSetId, requesting canonical question set for ${targetRole} at ${targetCompany}...`);
-        const { data: { session: authSession } } = await supabase.auth.getSession();
-        const effectiveUid = authSession?.user?.id || (typeof window !== 'undefined' ? localStorage.getItem("guest_uid") : null) || "guest-user-123";
+        const effectiveUid = (typeof window !== 'undefined' ? localStorage.getItem("guest_uid") : null) || undefined;
 
         const genRes = await fetch('/api/interview/generate-canonical-set', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
+          },
           body: JSON.stringify({
             company: targetCompany,
             role: targetRole,
@@ -1362,8 +1365,8 @@ export default function Interview() {
           if (storedToken) {
             reqHeaders['x-session-token'] = storedToken;
           }
-          if (authSession?.access_token) {
-            reqHeaders['Authorization'] = `Bearer ${authSession.access_token}`;
+          if (authToken) {
+            reqHeaders['Authorization'] = `Bearer ${authToken}`;
           }
           const sessRes = await fetch(`/api/interview/session/by-set/${targetSetId}`, {
             headers: reqHeaders
@@ -1686,27 +1689,22 @@ export default function Interview() {
     const hasFillers = trimmedMessage.toLowerCase().includes("um") || trimmedMessage.toLowerCase().includes("like") || trimmedMessage.toLowerCase().includes("uh");
     
     setMetrics(prev => ({
-      confidence: Math.min(98, Math.max(74, prev.confidence + (wordCount > 12 ? 1 : -2))),
-      communication: Math.min(99, Math.max(68, prev.communication + (wordCount > 10 ? 2 : -2))),
-      technical: Math.min(98, Math.max(70, prev.technical + (wordCount > 15 ? 1 : -1))),
-      eyeContact: Math.min(97, Math.max(85, prev.eyeContact + Math.floor(Math.random() * 5 - 2))),
+      ...prev,
       speakingSpeed: computedSpeed,
       fillerCount: prev.fillerCount + (hasFillers ? 1 : 0)
     }));
 
     setIsEvaluatingAnswer(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || (() => {
-        const payload = { user_id: "guest-user-123" };
-        const payloadB64 = btoa(JSON.stringify(payload)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-        return `header.${payloadB64}.signature`;
-      })();
+      const token = await getAuthToken();
 
       const exactQText = activeQ?.question_text || activeQ?.question || "";
       const response = await fetch('/api/interview/answer/score', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           company: targetCompany,
           role: targetRole,
@@ -1837,6 +1835,8 @@ export default function Interview() {
       return;
     }
 
+    if (isGradingRef.current || isGrading) return;
+    isGradingRef.current = true;
     setIsGrading(true);
     setAssessmentError(null);
     setSaveSuccess(false);
@@ -1848,26 +1848,26 @@ export default function Interview() {
       `RPT_${(targetCompany || 'COMP').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase()}_${stableSessionId.replace(/[^a-zA-Z0-9_]/g, '')}`;
     setActiveReportId(deterministicReportId);
 
-    const { data: { session } } = await supabase.auth.getSession();
-    const uid = session?.user?.id || localStorage.getItem("guest_uid") || "guest-user-123";
+    const uid = localStorage.getItem("guest_uid") || "guest-user-123";
     const storedSessionToken =
       typeof window !== 'undefined' && activeSetId
         ? localStorage.getItem(`interview_session_token_${activeSetId}`) || undefined
         : undefined;
 
     try {
-      const token = session?.access_token || (() => {
-        const payload = { user_id: uid };
-        const payloadB64 = btoa(JSON.stringify(payload))
-          .replace(/=/g, "")
-          .replace(/\+/g, "-")
-          .replace(/\//g, "_");
-        return `header.${payloadB64}.signature`;
-      })();
+      // Preserve session answers durably before attempting grading
+      await persistSessionProgress(
+        questions[currentQuestionIndex]?.question_id || 'Q001',
+        currentQuestionIndex,
+        effectiveAnswers,
+        true
+      ).catch(() => {});
+
+      const token = await getAuthToken();
 
       const reqHeaders: Record<string, string> = {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
       };
       if (storedSessionToken) {
         reqHeaders['x-session-token'] = storedSessionToken;
@@ -1930,7 +1930,7 @@ export default function Interview() {
           method: 'POST',
           headers: reqHeaders,
           body: JSON.stringify({
-            candidate: session?.user?.user_metadata?.full_name || localStorage.getItem("userName") || "Candidate",
+            candidate: localStorage.getItem("userName") || parsedResume?.profile?.name || "Candidate",
             company: targetCompany,
             role: targetRole,
             reportId: reportCard.id || deterministicReportId,
@@ -1982,6 +1982,7 @@ export default function Interview() {
       console.error("[Interview] Final Report generation failed:", msg);
       setAssessmentError(msg || "Unable to complete final assessment. Your answers are safely saved — click Retry Assessment below.");
     } finally {
+      isGradingRef.current = false;
       setIsGrading(false);
     }
   };
@@ -2309,47 +2310,148 @@ export default function Interview() {
         </div>
       )}
 
-      {/* VR Response Console: Live Speech Pill + Direct Keyboard Input Bar (Fallback for Desktop 3D / Mic Disabled) */}
+      {/* VR Response Console: Aptitude Options + Code Editor + Speech Pill + Direct Keyboard Input Bar */}
       {isVRActive && (
-        <div className="absolute bottom-4 inset-x-0 flex flex-col items-center gap-2 z-20 px-4 pointer-events-none">
-          {chatHistory.length > 0 && (
-            <div className="bg-zinc-950/85 border border-zinc-800/80 backdrop-blur-md rounded-full py-1 px-4 shadow-lg text-center max-w-xl pointer-events-auto">
-              <p className="text-[11px] text-zinc-300 truncate">
-                <span className={chatHistory[chatHistory.length - 1].role === 'user' ? "text-cyan-400 font-bold" : "text-amber-400 font-bold"}>
-                  {chatHistory[chatHistory.length - 1].role === 'user' ? 'You: ' : 'Mr. Vinodh: '}
-                </span>
-                {chatHistory[chatHistory.length - 1].text}
-              </p>
+        <>
+          {isCameraOn && (
+            <div className="fixed bottom-24 right-4 z-20 rounded-xl overflow-hidden border border-cyan-500/40 shadow-2xl bg-zinc-950/90 w-28 h-20 pointer-events-none">
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover"
+              />
             </div>
           )}
 
-          {/* Desktop 3D Answer Input Bar (Usable even when WebXR or microphone is unavailable) */}
-          <div className="w-full max-w-xl bg-zinc-950/90 border border-zinc-800/90 backdrop-blur-md rounded-2xl p-2 shadow-2xl flex items-center gap-2 pointer-events-auto">
-            <input
-              type="text"
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && inputText.trim() && !loadingQuestions && !isEvaluatingAnswer) {
-                  handleUserMessage(inputText.trim());
-                }
-              }}
-              placeholder="Type your answer or speak using the microphone..."
-              className="flex-1 bg-zinc-900/90 border border-zinc-700/80 rounded-xl px-3.5 py-2 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-cyan-500 transition-colors"
-            />
-            <button
-              onClick={() => {
-                if (inputText.trim()) {
-                  handleUserMessage(inputText.trim());
-                }
-              }}
-              disabled={!inputText.trim() || loadingQuestions || isEvaluatingAnswer}
-              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 font-bold text-xs uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shadow-xs"
-            >
-              Submit & Next
-            </button>
+          {showVrCodeModal && questions[currentQuestionIndex]?.requires_coding && (
+            <div className="fixed inset-x-4 bottom-24 md:left-1/2 md:-translate-x-1/2 md:w-[680px] z-30 bg-zinc-950/95 border border-cyan-500/40 rounded-2xl shadow-2xl p-3 backdrop-blur-xl">
+              <div className="flex items-center justify-between mb-2 text-xs text-cyan-300 font-mono font-bold">
+                <span>VR Code &amp; SQL Ground ({questions[currentQuestionIndex]?.coding_language || 'python'})</span>
+                <button
+                  type="button"
+                  onClick={() => setShowVrCodeModal(false)}
+                  className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+              <textarea
+                aria-label="VR Source Code Editor"
+                value={codeAnswers[questions[currentQuestionIndex]?.question_id] || '// Write your code here...'}
+                onChange={(e) => {
+                  const qId = questions[currentQuestionIndex]?.question_id;
+                  if (qId) setCodeAnswers(prev => ({ ...prev, [qId]: e.target.value }));
+                }}
+                rows={8}
+                spellCheck={false}
+                className="w-full bg-[#1e1e1e] text-zinc-100 font-mono text-xs p-3 rounded-xl border border-zinc-800 outline-none focus:border-cyan-500 resize-none"
+              />
+              <div className="flex justify-end gap-2 mt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const qId = questions[currentQuestionIndex]?.question_id;
+                    const rawCode = (qId && codeAnswers[qId]) ? codeAnswers[qId].replace(/\/\/\s*Write your code here\.*/gi, '').trim() : '';
+                    if (rawCode) {
+                      setShowVrCodeModal(false);
+                      handleUserMessage(`[Code Submission]\n${rawCode}`);
+                    }
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold text-xs cursor-pointer"
+                >
+                  Submit Code &amp; Next
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="absolute bottom-4 inset-x-0 flex flex-col items-center gap-2 z-20 px-4 pointer-events-none">
+            {Array.isArray(questions[currentQuestionIndex]?.aptitude_options) && questions[currentQuestionIndex].aptitude_options.length > 0 && (
+              <div className="w-full max-w-xl grid grid-cols-2 gap-1.5 pointer-events-auto">
+                {questions[currentQuestionIndex].aptitude_options.map((opt: string, optIdx: number) => {
+                  const letter = ['A', 'B', 'C', 'D'][optIdx] || String(optIdx + 1);
+                  const val = `Option ${letter}: ${opt}`;
+                  const isSel = inputText === val;
+                  return (
+                    <button
+                      key={optIdx}
+                      type="button"
+                      onClick={() => {
+                        setInputText(val);
+                        setLiveFinalTranscript(val);
+                      }}
+                      className={`text-left px-2.5 py-1.5 rounded-lg border text-[11px] backdrop-blur-md transition-all cursor-pointer truncate ${
+                        isSel
+                          ? 'bg-cyan-500/30 border-cyan-400 text-cyan-100 font-bold'
+                          : 'bg-zinc-950/85 border-zinc-700/80 text-zinc-300 hover:border-cyan-500/60'
+                      }`}
+                    >
+                      <span className="font-mono font-bold text-cyan-400 mr-1.5">{letter}.</span>
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {chatHistory.length > 0 && (
+              <div className="bg-zinc-950/85 border border-zinc-800/80 backdrop-blur-md rounded-full py-1 px-4 shadow-lg text-center max-w-xl pointer-events-auto">
+                <p className="text-[11px] text-zinc-300 truncate">
+                  <span className={chatHistory[chatHistory.length - 1].role === 'user' ? "text-cyan-400 font-bold" : "text-amber-400 font-bold"}>
+                    {chatHistory[chatHistory.length - 1].role === 'user' ? 'You: ' : 'Mr. Vinodh: '}
+                  </span>
+                  {chatHistory[chatHistory.length - 1].text}
+                </p>
+              </div>
+            )}
+
+            {/* Desktop 3D Answer Input Bar (Usable even when WebXR or microphone is unavailable) */}
+            <div className="w-full max-w-xl bg-zinc-950/90 border border-zinc-800/90 backdrop-blur-md rounded-2xl p-2 shadow-2xl flex items-center gap-2 pointer-events-auto">
+              {assessmentError && (
+                <div className="text-[10px] text-rose-300 bg-rose-950/70 border border-rose-700/70 px-2.5 py-1 rounded-lg max-w-[180px] truncate" title={assessmentError}>
+                  {assessmentError}
+                </div>
+              )}
+              {questions[currentQuestionIndex]?.requires_coding && (
+                <button
+                  type="button"
+                  onClick={() => setShowVrCodeModal(v => !v)}
+                  className="px-2.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-cyan-300 font-mono text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  Code
+                </button>
+              )}
+              <input
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && inputText.trim() && !loadingQuestions && !isEvaluatingAnswer) {
+                    handleUserMessage(inputText.trim());
+                  }
+                }}
+                placeholder="Type your answer or speak using the microphone..."
+                className="flex-1 bg-zinc-900/90 border border-zinc-700/80 rounded-xl px-3.5 py-2 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-cyan-500 transition-colors"
+              />
+              <button
+                onClick={() => {
+                  const qId = questions[currentQuestionIndex]?.question_id;
+                  const rawCode = (qId && codeAnswers[qId]) ? codeAnswers[qId].replace(/\/\/\s*Write your code here\.*/gi, '').trim() : '';
+                  const payloadText = inputText.trim() || (rawCode ? `[Code Submission]\n${rawCode}` : '');
+                  if (payloadText) {
+                    handleUserMessage(payloadText);
+                  }
+                }}
+                disabled={(!inputText.trim() && !((questions[currentQuestionIndex]?.question_id && codeAnswers[questions[currentQuestionIndex]?.question_id]) ? codeAnswers[questions[currentQuestionIndex]?.question_id].replace(/\/\/\s*Write your code here\.*/gi, '').trim().length > 0 : false)) || loadingQuestions || isEvaluatingAnswer}
+                className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 font-bold text-xs uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shadow-xs"
+              >
+                Submit & Next
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       )}
       
       {/* 2D Interactive Sidebar - Live Rounds Tracker (Hidden per request) */}
@@ -2746,7 +2848,7 @@ export default function Interview() {
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                       <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-center">
                         <span className="text-lg font-black text-zinc-100 block">{sm.total_questions_asked}</span>
-                        <span className="text-[9px] font-mono uppercase text-zinc-400 font-bold">Total Asked</span>
+                        <span className="text-[9px] font-mono uppercase text-zinc-400 font-bold">Asked ({sm.answered_count ?? (sm.total_questions_asked - sm.unanswered_count)} Ans)</span>
                       </div>
                       <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-800/60 text-center">
                         <span className="text-lg font-black text-emerald-400 block">{sm.correct_count}</span>
@@ -2765,6 +2867,38 @@ export default function Interview() {
                         <span className="text-[9px] font-mono uppercase text-zinc-400 font-bold">Unanswered</span>
                       </div>
                     </div>
+
+                    {/* Core Assessment Metrics: Technical Accuracy, Answer Relevance, Communication Assessment */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                        <span className="text-[9px] font-mono uppercase font-bold text-cyan-400 block">Technical Accuracy</span>
+                        <span className="text-lg font-black text-white">{typeof gradeResult.technical_accuracy === 'number' ? `${gradeResult.technical_accuracy}%` : `${gradeResult.overall_score ?? 0}%`}</span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                        <span className="text-[9px] font-mono uppercase font-bold text-indigo-400 block">Answer Relevance</span>
+                        <span className="text-lg font-black text-white">{typeof gradeResult.answer_relevance === 'number' ? `${gradeResult.answer_relevance}%` : 'Measured'}</span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                        <span className="text-[9px] font-mono uppercase font-bold text-emerald-400 block">Communication Assessment</span>
+                        {gradeResult.communication_assessment?.status === 'evaluated' ? (
+                          <span className="text-lg font-black text-emerald-300">{gradeResult.communication_assessment.score}%</span>
+                        ) : (
+                          <span className="text-xs font-bold text-amber-300 block mt-0.5">Insufficient Evidence</span>
+                        )}
+                        {gradeResult.communication_assessment?.summary && (
+                          <span className="text-[10px] text-zinc-400 block mt-0.5 leading-tight">{gradeResult.communication_assessment.summary}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Documented Rubric Card */}
+                    {gradeResult.documented_rubric && (
+                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-[10px] text-zinc-300 space-y-1">
+                        <span className="text-[9px] font-mono uppercase font-bold text-zinc-400 block">Documented Scoring Rubric</span>
+                        <p>{gradeResult.documented_rubric.formula}</p>
+                        <p className="text-zinc-400">{gradeResult.documented_rubric.notes}</p>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -2844,9 +2978,19 @@ export default function Interview() {
 
                             <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800 space-y-1.5">
                               <div>
-                                <span className="font-mono text-[9px] uppercase font-bold text-emerald-400 block">Expected Answer / Reference Concepts:</span>
+                                <span className="font-mono text-[9px] uppercase font-bold text-emerald-400 block">Correct-Answer Explanation &amp; Reference:</span>
                                 <p className="text-zinc-300">{qe.expected_answer_summary || "Core domain engineering concepts and trade-off analysis."}</p>
                               </div>
+                              {(typeof qe.technical_accuracy === 'number' || typeof qe.answer_relevance === 'number') && (
+                                <div className="flex flex-wrap gap-2 text-[9px] font-mono text-zinc-300 pt-1">
+                                  <span className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800">
+                                    Tech Accuracy: <strong>{qe.technical_accuracy ?? qe.score}%</strong>
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800">
+                                    Relevance: <strong>{qe.answer_relevance ?? 0}%</strong>
+                                  </span>
+                                </div>
+                              )}
                               {Array.isArray(qe.missing_concepts) && qe.missing_concepts.length > 0 && (
                                 <div>
                                   <span className="font-mono text-[9px] uppercase font-bold text-rose-400 block">What Was Missed:</span>
@@ -2972,15 +3116,26 @@ export default function Interview() {
                 </div>
               )}
 
-              <button
-                onClick={() => {
-                  setGradeResult(null);
-                  navigate('/');
-                }}
-                className="w-full py-4 bg-cyan-500 hover:bg-cyan-600 text-zinc-950 hover:scale-[1.01] rounded-xl font-bold uppercase text-xs tracking-wider cursor-pointer shadow-md transition-all animate-none text-center block"
-              >
-                Return to Dashboard
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  onClick={() => {
+                    setGradeResult(null);
+                    navigate('/?tab=roadmap');
+                  }}
+                  className="w-full py-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl font-bold uppercase text-xs tracking-wider cursor-pointer shadow-md transition-all text-center block"
+                >
+                  Update Career Roadmap from Assessment
+                </button>
+                <button
+                  onClick={() => {
+                    setGradeResult(null);
+                    navigate('/');
+                  }}
+                  className="w-full py-4 bg-cyan-500 hover:bg-cyan-600 text-zinc-950 rounded-xl font-bold uppercase text-xs tracking-wider cursor-pointer shadow-md transition-all text-center block"
+                >
+                  Return to Dashboard
+                </button>
+              </div>
             </motion.div>
           </div>
         )}
@@ -3079,6 +3234,11 @@ export default function Interview() {
                     totalQuestions={questions.length}
                     role={targetRole}
                     company={targetCompany}
+                    selectedOption={inputText}
+                    onSelectOption={(opt) => {
+                      setInputText(opt);
+                      setLiveFinalTranscript(opt);
+                    }}
                     codeValue={codeAnswers[questions[currentQuestionIndex]?.question_id] || '// Write your code here...'}
                     codeExecutionResult={codeExecutionResults[questions[currentQuestionIndex]?.question_id]}
                     onCodeExecutionResult={(execRes) => {

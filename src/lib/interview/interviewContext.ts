@@ -4,6 +4,8 @@
  * Prevents cross-job contamination, stale TCS/SWE defaults, and session cross-loading.
  */
 
+import type { SharedCandidateContext } from '../../types/candidateProfile';
+
 export interface ActiveInterviewContext {
   jobId: string;
   company: string;
@@ -12,6 +14,8 @@ export interface ActiveInterviewContext {
   candidateSkills: string;
   setId: string;
   isVR: boolean;
+  contextHash?: string;
+  sharedContext?: SharedCandidateContext;
   resumeReference?: any;
 }
 

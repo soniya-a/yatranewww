@@ -22,6 +22,9 @@ interface CanonicalQuestionCardProps {
   onSubmitCode?: () => void;
   codeExecutionResult?: CodeExecutionResult;
   onCodeExecutionResult?: (res: CodeExecutionResult) => void;
+  selectedOption?: string;
+  onSelectOption?: (optionText: string) => void;
+  showGradingHints?: boolean;
 }
 
 /**
@@ -212,7 +215,10 @@ export const CanonicalQuestionCard: React.FC<CanonicalQuestionCardProps> = ({
   codeValue = '// Write your code here...',
   onSubmitCode,
   codeExecutionResult,
-  onCodeExecutionResult
+  onCodeExecutionResult,
+  selectedOption,
+  onSelectOption,
+  showGradingHints = false
 }) => {
   const codingReq = React.useMemo(() => doesQuestionExplicitlyRequireCoding(question), [question]);
   const [selectedLanguage, setSelectedLanguage] = React.useState<string>(codingReq.defaultLanguage);
@@ -334,8 +340,37 @@ export const CanonicalQuestionCard: React.FC<CanonicalQuestionCardProps> = ({
         </h2>
       </div>
 
-      {/* Follow-up hints / expectations (if available) */}
-      {question.what_we_look_for && (
+      {/* Interactive Multiple-Choice Aptitude Options */}
+      {Array.isArray(question.aptitude_options) && question.aptitude_options.length > 0 && (
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {question.aptitude_options.map((opt: string, optIdx: number) => {
+            const letter = ['A', 'B', 'C', 'D'][optIdx] || String(optIdx + 1);
+            const isSelected = selectedOption === opt || selectedOption === letter || selectedOption === `Option ${letter}` || (selectedOption && selectedOption.startsWith(`Option ${letter}:`));
+            return (
+              <button
+                key={optIdx}
+                type="button"
+                onClick={() => onSelectOption && onSelectOption(`Option ${letter}: ${opt}`)}
+                className={`text-left p-3 rounded-xl border text-sm transition-all flex items-start gap-2.5 cursor-pointer ${
+                  isSelected
+                    ? 'bg-blue-50 border-blue-500 text-blue-900 font-semibold shadow-xs'
+                    : 'bg-slate-50/80 border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-slate-700'
+                }`}
+              >
+                <span className={`w-6 h-6 rounded-md text-xs font-bold flex items-center justify-center shrink-0 ${
+                  isSelected ? 'bg-blue-600 text-white' : 'bg-white border border-slate-300 text-slate-700'
+                }`}>
+                  {letter}
+                </span>
+                <span className="leading-snug">{opt}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Follow-up hints / rubric hidden during active interview to avoid answer-key leakage */}
+      {showGradingHints && question.what_we_look_for && (
         <div className="mt-3 p-3 rounded-lg bg-blue-50/50 border border-blue-100 text-xs text-blue-900/90">
           <span className="font-bold text-blue-800 mr-1.5">Interviewer Focus:</span>
           {question.what_we_look_for}

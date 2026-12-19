@@ -507,31 +507,31 @@ export const LiveJobsView: React.FC<LiveJobsViewProps> = ({ candidateProfile, on
                       </div>
                     </div>
 
-                    {/* Compatibility Score Pill */}
+                    {/* Skill Coverage & Role Alignment Pill */}
                     {hasMatchData && (
                       <div className="flex flex-col items-end shrink-0">
                         <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold ${getTierColor(job.matchScore)}`}>
                           <Award className="w-3.5 h-3.5" />
-                          <span>{job.matchScore}% Compatibility</span>
+                          <span>{job.skillScore !== undefined ? `${job.skillScore}% Skill Coverage` : `${job.matchScore}% Alignment`}</span>
                         </div>
                         <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mt-1">
-                          {job.matchTier || "Evaluated"}
+                          {job.matchTier || "Deterministic Match"}
                         </span>
                       </div>
                     )}
                   </div>
 
-                  {/* Compatibility Breakdown (Skill 50%, Role 35%, Experience 15%) */}
+                  {/* Skill & Role Alignment Breakdown (Skill 50%, Role 35%, Experience 15%) */}
                   {hasMatchData && (
                     <div className="bg-slate-50/90 rounded-xl p-3 border border-slate-200/70 space-y-2">
                       <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        <span>Compatibility Breakdown</span>
-                        <span className="text-[10px] lowercase font-normal text-slate-400">weighted composite</span>
+                        <span>Skill & Role Breakdown</span>
+                        <span className="text-[10px] lowercase font-normal text-slate-400">deterministic alignment</span>
                       </div>
                       
                       <div className="grid grid-cols-3 gap-2 text-center">
                         <div className="bg-white p-2 rounded-lg border border-slate-100">
-                          <span className="text-[9px] uppercase font-bold text-slate-400 block">Skill Match</span>
+                          <span className="text-[9px] uppercase font-bold text-slate-400 block">Skill Coverage</span>
                           <span className="text-xs font-extrabold text-blue-600">{job.skillScore ?? 0}%</span>
                           <div className="w-full bg-slate-100 h-1 rounded-full mt-1 overflow-hidden">
                             <div className="bg-blue-600 h-full rounded-full" style={{ width: `${job.skillScore ?? 0}%` }}></div>
