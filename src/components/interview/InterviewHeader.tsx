@@ -10,6 +10,7 @@ interface InterviewHeaderProps {
   timeLeft: number;
   isLiveConnected?: boolean;
   onEndInterview?: () => void;
+  onSwitchToVR?: () => void;
 }
 
 export const InterviewHeader: React.FC<InterviewHeaderProps> = ({
@@ -18,7 +19,8 @@ export const InterviewHeader: React.FC<InterviewHeaderProps> = ({
   currentQuestionIndex,
   totalQuestions,
   timeLeft,
-  isLiveConnected = true
+  isLiveConnected = true,
+  onSwitchToVR
 }) => {
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -88,6 +90,17 @@ export const InterviewHeader: React.FC<InterviewHeaderProps> = ({
             "Loading Questions..."
           )}
         </div>
+
+        {onSwitchToVR && (
+          <button
+            type="button"
+            onClick={onSwitchToVR}
+            className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-cyan-300 border border-cyan-500/40 text-xs font-bold tracking-tight cursor-pointer transition-colors"
+            title="Switch to 3D / VR Interview Room while preserving progress"
+          >
+            3D / VR Room
+          </button>
+        )}
       </div>
     </header>
   );

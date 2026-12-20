@@ -3787,7 +3787,12 @@ Score this answer rigorously for a ${company || "Tech Company"} ${role || "Engin
           })),
           naya_closing_message: report.hiring_summary,
           alya_closing_message: report.hiring_summary,
-          retry_recommended_after: report.overall_score >= 70 ? "3 days" : "7 days"
+          retry_recommended_after: report.overall_score >= 70 ? "3 days" : "7 days",
+          monitoring_summary: report.proctoring_report || {
+            monitoring_status: "unavailable",
+            monitored_duration_ms: 0,
+            message: "Monitoring data unavailable"
+          }
         });
       }
 
@@ -3931,11 +3936,15 @@ Return ONLY this JSON, nothing else:
       const uid = context.requesterUid || (req as any).user?.uid || 'guest';
       const sessionToken = context.sessionToken || req.body.session_token;
 
-      // Locate or generate canonical question set
+      // Locate or generate canonical question set and hydrate persisted monitoring logs if missing from request body
       let targetSetId = questionSetId || setId;
-      if (!targetSetId && sessionId) {
-        const sess = await getInterviewSession(sessionId, context).catch(() => null);
-        if (sess?.question_set_id) targetSetId = sess.question_set_id;
+      const persistedSess = sessionId
+        ? await getInterviewSession(sessionId, context).catch(() => null)
+        : targetSetId
+          ? await getSessionByQuestionSet(targetSetId, context).catch(() => null)
+          : null;
+      if (!targetSetId && persistedSess?.question_set_id) {
+        targetSetId = persistedSess.question_set_id;
       }
       const existingSet = targetSetId ? await getCanonicalQuestionSet(targetSetId) : null;
       if (!targetSetId || !existingSet) {
@@ -3949,10 +3958,21 @@ Return ONLY this JSON, nothing else:
         targetSetId = canonicalSet.set_id;
       }
 
+      const mergedBehaviorLogs =
+        Array.isArray(behaviorLogs) && behaviorLogs.length > 0
+          ? behaviorLogs
+          : Array.isArray(persistedSess?.behavior_logs)
+            ? persistedSess.behavior_logs
+            : [];
+      const mergedTelemetry = {
+        ...(persistedSess?.proctoring_telemetry || {}),
+        ...(req.body.proctoringTelemetry || {})
+      };
+
       // Execute comprehensive grounded assessment scorecard evaluation
       const assessmentReport = await evaluateInterview({
         reportId: reportId,
-        sessionId: sessionId || `SES_${Date.now()}`,
+        sessionId: sessionId || persistedSess?.id || `SES_${Date.now()}`,
         questionSetId: targetSetId,
         userId: uid,
         sessionToken: sessionToken,
@@ -3963,8 +3983,8 @@ Return ONLY this JSON, nothing else:
         codeAnswers: codeAnswers || {},
         codeExecutionResults: codeExecutionResults || {},
         chatHistory: Array.isArray(transcript) ? transcript : [],
-        behaviorLogs: Array.isArray(behaviorLogs) ? behaviorLogs : [],
-        proctoringTelemetry: req.body.proctoringTelemetry || {},
+        behaviorLogs: mergedBehaviorLogs,
+        proctoringTelemetry: mergedTelemetry,
         parsedResume: parsedResume,
         interviewMode: (interviewMode === 'vr' ? 'vr' : 'normal')
       });

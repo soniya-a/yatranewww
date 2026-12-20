@@ -242,6 +242,12 @@ export async function saveInterviewSession(
     current_question_id: sessionData.current_question_id || existing?.current_question_id || 'Q001',
     current_question_order: sessionData.current_question_order !== undefined ? sessionData.current_question_order : (existing?.current_question_order || 0),
     answers: { ...(existing?.answers || {}), ...(sessionData.answers || {}) },
+    code_answers: { ...(existing?.code_answers || {}), ...(sessionData.code_answers || {}) },
+    code_execution_results: { ...(existing?.code_execution_results || {}), ...(sessionData.code_execution_results || {}) },
+    behavior_logs: Array.isArray(sessionData.behavior_logs) && sessionData.behavior_logs.length > 0
+      ? sessionData.behavior_logs.slice(-400)
+      : (existing?.behavior_logs || []),
+    proctoring_telemetry: { ...(existing?.proctoring_telemetry || {}), ...(sessionData.proctoring_telemetry || {}) },
     is_completed: sessionData.is_completed !== undefined ? sessionData.is_completed : (existing?.is_completed || false),
     interview_mode: sessionData.interview_mode || existing?.interview_mode || 'normal',
     created_at: existing?.created_at || new Date().toISOString(),
@@ -304,7 +310,7 @@ export async function getInterviewSession(
           s = data as any;
           if (s) sessionsStore.set(s.id, s);
         }
-      } catch (e) {}
+      } catch (e) { }
     }
   }
 
@@ -354,7 +360,7 @@ export async function getSessionByQuestionSet(
         candidates = data as any;
         candidates.forEach(s => sessionsStore.set(s.id, s));
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   if (candidates.length === 0) return null;
@@ -714,12 +720,12 @@ function generateResumeBasedQuestions(
         primaryDomain === 'electrical'
           ? `In your electrical project "${proj.name}", how did you perform load sizing, fault/protection calculations, or single-line diagram validation, and what industry standards (IEEE/IEC/IS) did you follow?`
           : primaryDomain === 'ece'
-          ? `In your electronics/VLSI project "${proj.name}" using ${techList}, what were the critical timing, signal integrity, or power constraints you encountered, and how did you verify the hardware/firmware implementation?`
-          : primaryDomain === 'civil'
-          ? `In your civil/structural project "${proj.name}", how did you validate load combinations, safety factors, and code compliance during design and analysis?`
-          : primaryDomain === 'mechanical'
-          ? `In your mechanical project "${proj.name}", how did you validate stress/thermal constraints, tolerances, and manufacturability?`
-          : `In your project "${proj.name}" built with ${techList}, what was the most difficult architectural bottleneck you hit, and what technical trade-offs did you evaluate before resolving it?`;
+            ? `In your electronics/VLSI project "${proj.name}" using ${techList}, what were the critical timing, signal integrity, or power constraints you encountered, and how did you verify the hardware/firmware implementation?`
+            : primaryDomain === 'civil'
+              ? `In your civil/structural project "${proj.name}", how did you validate load combinations, safety factors, and code compliance during design and analysis?`
+              : primaryDomain === 'mechanical'
+                ? `In your mechanical project "${proj.name}", how did you validate stress/thermal constraints, tolerances, and manufacturability?`
+                : `In your project "${proj.name}" built with ${techList}, what was the most difficult architectural bottleneck you hit, and what technical trade-offs did you evaluate before resolving it?`;
 
       questions.push({
         question_id: 'Q_RESUME_TEMP',
@@ -980,14 +986,14 @@ async function generateAIPredictedQuestions(
         primaryDomain === 'electrical'
           ? `CRITICAL DOMAIN RESTRICTION: This is an ELECTRICAL ENGINEERING (${isTAndDElectrical ? 'Transmission & Distribution / T&D / Power Systems' : 'Power Systems & Electrical Machines'}) interview. Prioritize Generation, Transmission and Distribution (T&D), power systems, transformers, circuit breakers & protection relays, single-line diagrams (SLD), power factor, transmission line fundamentals (Ferranti effect, surge impedance loading, sag/tension, corona), and electrical machines. NEVER generate Machine Learning, AI, DBMS, Operating Systems, or generic software/web questions.`
           : primaryDomain === 'ece'
-          ? `CRITICAL DOMAIN RESTRICTION: This is an ELECTRONICS & COMMUNICATION / ${isVlsiOrSemiconductor ? 'SEMICONDUCTOR & VLSI' : 'EMBEDDED SYSTEMS'} interview. Prioritize electronics, digital design, CMOS inverter characteristics, static timing analysis (setup/hold time), Verilog/RTL, metastability, and hardware protocols. NEVER generate Machine Learning, DBMS, or web development questions.`
-          : primaryDomain === 'civil'
-          ? `CRITICAL DOMAIN RESTRICTION: This is a CIVIL & STRUCTURAL ENGINEERING interview. Prioritize structural analysis, RCC/steel design, IS 456/Eurocodes, geotechnical foundations, and STAAD.Pro/ETABS. NEVER generate software, ML, or DBMS questions.`
-          : primaryDomain === 'mechanical'
-          ? `CRITICAL DOMAIN RESTRICTION: This is a MECHANICAL ENGINEERING interview. Prioritize mechanics of materials, thermodynamics, fluid mechanics, GD&T, and CAD/FEA. NEVER generate software, ML, or DBMS questions.`
-          : primaryDomain === 'data'
-          ? `CRITICAL DOMAIN RESTRICTION: This is a DATA ANALYST & BUSINESS INTELLIGENCE interview. Prioritize SQL window functions, cohort/funnel analytics, A/B experimentation, KPI metrics, Pandas data cleaning, and Power BI/Tableau dashboards. NEVER generate hardware/civil/mechanical or unrelated web questions.`
-          : `Focus on core technical competencies required for ${role} (${branchLabel}).`;
+            ? `CRITICAL DOMAIN RESTRICTION: This is an ELECTRONICS & COMMUNICATION / ${isVlsiOrSemiconductor ? 'SEMICONDUCTOR & VLSI' : 'EMBEDDED SYSTEMS'} interview. Prioritize electronics, digital design, CMOS inverter characteristics, static timing analysis (setup/hold time), Verilog/RTL, metastability, and hardware protocols. NEVER generate Machine Learning, DBMS, or web development questions.`
+            : primaryDomain === 'civil'
+              ? `CRITICAL DOMAIN RESTRICTION: This is a CIVIL & STRUCTURAL ENGINEERING interview. Prioritize structural analysis, RCC/steel design, IS 456/Eurocodes, geotechnical foundations, and STAAD.Pro/ETABS. NEVER generate software, ML, or DBMS questions.`
+              : primaryDomain === 'mechanical'
+                ? `CRITICAL DOMAIN RESTRICTION: This is a MECHANICAL ENGINEERING interview. Prioritize mechanics of materials, thermodynamics, fluid mechanics, GD&T, and CAD/FEA. NEVER generate software, ML, or DBMS questions.`
+                : primaryDomain === 'data'
+                  ? `CRITICAL DOMAIN RESTRICTION: This is a DATA ANALYST & BUSINESS INTELLIGENCE interview. Prioritize SQL window functions, cohort/funnel analytics, A/B experimentation, KPI metrics, Pandas data cleaning, and Power BI/Tableau dashboards. NEVER generate hardware/civil/mechanical or unrelated web questions.`
+                  : `Focus on core technical competencies required for ${role} (${branchLabel}).`;
 
       const prompt = `You are a Principal Interviewer at ${comp} conducting a ${assignedRound} interview for the position of ${role} (${branchLabel}).
 ${domainDirective}
@@ -1213,7 +1219,7 @@ Return strictly valid JSON with an array named "questions" containing 2 objects 
       }
     });
   } else if (isMechanical) {
-     predicted.push({
+    predicted.push({
       question_id: 'Q_PREDICT_TEMP',
       question_text: `At ${comp}, mechanical components often undergo significant stress and thermal cycling. Can you describe your process for selecting materials and performing stress analysis for a high-fatigue component?`,
       company,
@@ -1702,7 +1708,7 @@ function deduplicateAndOrderQuestions(
   // Group by round
   const questionsByRound = new Map<string, CanonicalInterviewQuestion[]>();
   rounds.forEach(r => questionsByRound.set(r.round_name.toLowerCase(), []));
-  
+
   const unassigned: CanonicalInterviewQuestion[] = [];
 
   uniqueList.forEach(q => {
@@ -1724,16 +1730,16 @@ function deduplicateAndOrderQuestions(
 
   // Sort function to prioritize high relevance and verified categories
   const sortQuestions = (a: CanonicalInterviewQuestion, b: CanonicalInterviewQuestion) => {
-     const categoryRank = (cat: string) => {
-        if (cat === 'REPORTED') return 4;
-        if (cat === 'OFFICIAL_DERIVED') return 3;
-        if (cat === 'RESUME_BASED') return 2;
-        return 1; // AI_PREDICTED
-     };
-     const rankA = categoryRank(a.category);
-     const rankB = categoryRank(b.category);
-     if (rankA !== rankB) return rankB - rankA;
-     return b.relevance_score - a.relevance_score;
+    const categoryRank = (cat: string) => {
+      if (cat === 'REPORTED') return 4;
+      if (cat === 'OFFICIAL_DERIVED') return 3;
+      if (cat === 'RESUME_BASED') return 2;
+      return 1; // AI_PREDICTED
+    };
+    const rankA = categoryRank(a.category);
+    const rankB = categoryRank(b.category);
+    if (rankA !== rankB) return rankB - rankA;
+    return b.relevance_score - a.relevance_score;
   };
 
   // For each round, ensure balanced selection:

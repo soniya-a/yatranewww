@@ -336,6 +336,10 @@ export interface InterviewSession {
   current_question_id: string;
   current_question_order: number;
   answers: Record<string, string>;
+  code_answers?: Record<string, string>;
+  code_execution_results?: Record<string, any>;
+  behavior_logs?: Array<{ timestamp: number; marker: string; confidence?: number; durationMs?: number; details?: string }>;
+  proctoring_telemetry?: Record<string, any>;
   is_completed: boolean;
   interview_mode: 'normal' | 'vr';
   created_at: string;
@@ -354,6 +358,10 @@ export const InterviewSessionSchema = z.object({
   current_question_id: z.string().default('Q001'),
   current_question_order: z.number().default(0),
   answers: z.record(z.string(), z.string()).default({}),
+  code_answers: z.record(z.string(), z.string()).optional(),
+  code_execution_results: z.record(z.string(), z.any()).optional(),
+  behavior_logs: z.array(z.any()).optional(),
+  proctoring_telemetry: z.record(z.string(), z.any()).optional(),
   is_completed: z.boolean().default(false),
   interview_mode: z.enum(['normal', 'vr']).default('normal'),
   created_at: z.string().optional(),
@@ -436,27 +444,51 @@ export interface ProctoringEventLog {
 }
 
 export interface ProctoringReport {
+  monitoring_status: 'active' | 'partial' | 'unavailable' | 'disabled';
+  monitored_duration_ms: number;
+  monitoring_unavailable_reason?: string;
+  vr_headset_occlusion?: boolean;
   observed_events: {
     camera_permission: string;
+    microphone_permission?: string;
     screen_share_permission: string;
     screen_share_active: boolean;
+    mediapipe_status?: string;
+    mediapipe_delegate?: string | null;
     face_present_checks: number;
     face_missing_count: number;
     face_missing_duration_ms: number;
+    face_recovered_count?: number;
     multiple_faces_count: number;
     head_movement_count: number;
+    head_orientation_counts?: {
+      left: number;
+      right: number;
+      down: number;
+    };
     camera_disconnect_count: number;
+    mic_interruptions?: number;
     screen_share_interruptions: number;
     tab_switch_count: number;
     tab_hidden_duration_ms: number;
+    inference_error_count?: number;
     total_interruptions: number;
     event_timeline: ProctoringEventLog[];
   };
   interpretation: {
-    integrity_status: 'Clean Session' | 'Minor Interruptions Observed' | 'Review Recommended';
+    integrity_status:
+      | 'Clean Session'
+      | 'Minor Interruptions Observed'
+      | 'Review Recommended'
+      | 'Monitoring Data Unavailable'
+      | 'Unmonitored Practice'
+      | 'VR Occlusion Active';
     head_movement_note: string;
     phone_detection_note: string;
     summary: string;
+    limitations?: string[];
+    practice_feedback_summary?: string;
+    gemini_summary_generated?: boolean;
   };
 }
 

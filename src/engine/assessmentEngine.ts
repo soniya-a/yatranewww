@@ -10,7 +10,8 @@
 //   7. Transparent round scorecards with no ungrounded scores
 // ==============================================================================
 
-import { GEMINI_PRIMARY_MODEL } from '../lib/geminiConfig';
+import { GEMINI_PRIMARY_MODEL, getGeminiModelChain } from '../lib/geminiConfig';
+import { GoogleGenAI } from '@google/genai';
 import { supabase, isSupabaseConfigured, getUserSupabase } from '../lib/supabaseServer';
 import {
   dbSaveAssessmentReport,
@@ -1111,21 +1112,64 @@ export async function evaluateInterview(
 
   const reportId = input.reportId || `RPT_${company.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase()}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
-  // 7. Build Factual Camera, Screen-Share & Proctoring Telemetry Report
+  // 7. Build Authentic, Deterministic Monitoring Summary (Strictly Separated from Scores)
   const rawLogs = Array.isArray(input.behaviorLogs) ? input.behaviorLogs : [];
   const telemetry = input.proctoringTelemetry || {};
   const facePresentChecks = rawLogs.filter(l => l.marker === 'FACE_PRESENT').length;
   const faceMissingEvents = rawLogs.filter(l => l.marker === 'FACE_MISSING');
-  const faceMissingDurationMs = faceMissingEvents.reduce((acc, l) => acc + (l.durationMs || 2000), 0) + (telemetry.faceMissingDurationMs || 0);
+  const faceRecoveredEvents = rawLogs.filter(l => l.marker === 'FACE_RECOVERED');
+  const measuredRecoveredMs = faceRecoveredEvents.reduce((acc, l) => acc + (typeof l.durationMs === 'number' ? l.durationMs : 0), 0);
+  const measuredMissingEventsMs = faceMissingEvents.reduce((acc, l) => acc + (typeof l.durationMs === 'number' ? l.durationMs : 0), 0);
+  const faceMissingDurationMs = Math.max(measuredRecoveredMs, measuredMissingEventsMs) + (telemetry.faceMissingDurationMs || 0);
   const multipleFacesCount = rawLogs.filter(l => l.marker === 'MULTIPLE_FACES').length;
-  const headMovementCount = rawLogs.filter(l => l.marker === 'HEAD_LEFT' || l.marker === 'HEAD_RIGHT').length;
+  const headLeftCount = rawLogs.filter(l => l.marker === 'HEAD_LEFT').length;
+  const headRightCount = rawLogs.filter(l => l.marker === 'HEAD_RIGHT').length;
+  const headDownCount = rawLogs.filter(l => l.marker === 'HEAD_DOWN').length;
+  const headMovementCount = headLeftCount + headRightCount + headDownCount;
   const cameraDisconnectCount = rawLogs.filter(l => l.marker === 'CAMERA_DISCONNECTED').length + (telemetry.cameraDisconnectCount || 0);
+  const micInterruptions = rawLogs.filter(l => l.marker === 'MIC_DISCONNECTED').length + (telemetry.micInterruptions || 0);
+  const inferenceErrorCount = rawLogs.filter(l => l.marker === 'DETECTION_ERROR').length + (telemetry.inferenceErrorCount || 0);
+  const vrOcclusionCount = rawLogs.filter(l => l.marker === 'CAMERA_PAUSED_VR_IMMERSION').length;
+  const vrHeadsetOcclusion = Boolean(telemetry.vrHeadsetOcclusion || vrOcclusionCount > 0);
   const screenShareInterruptions = rawLogs.filter(l => l.marker === 'SCREEN_SHARE_STOPPED' || l.marker === 'SCREEN_SHARE_INTERRUPTED').length + (telemetry.screenShareInterruptions || 0);
   const tabSwitchCount = rawLogs.filter(l => l.marker === 'TAB_HIDDEN').length + (telemetry.tabSwitchCount || 0);
   const tabHiddenDurationMs = rawLogs.filter(l => l.marker === 'TAB_VISIBLE' && l.durationMs).reduce((acc, l) => acc + (l.durationMs || 0), 0) + (telemetry.tabHiddenDurationMs || 0);
-  const totalInterruptions = cameraDisconnectCount + screenShareInterruptions + tabSwitchCount + faceMissingEvents.length;
+  const totalInterruptions = cameraDisconnectCount + micInterruptions + screenShareInterruptions + tabSwitchCount + faceMissingEvents.length;
 
-  const eventTimeline = rawLogs.slice(-30).map(l => ({
+  const camPerm = String(telemetry.cameraPermission || (facePresentChecks > 0 ? 'granted' : 'not_enabled'));
+  const micPerm = String(telemetry.micPermission || telemetry.microphonePermission || 'unknown');
+  const mpStatus = String(telemetry.mediapipeStatus || (facePresentChecks > 0 ? 'ready' : 'unknown'));
+
+  let monitoredDurationMs = 0;
+  if (typeof telemetry.monitoredDurationMs === 'number' && telemetry.monitoredDurationMs >= 0) {
+    monitoredDurationMs = Math.round(telemetry.monitoredDurationMs);
+  } else if (rawLogs.length >= 2) {
+    const timestamps = rawLogs.map(l => Number(l.timestamp)).filter(t => Number.isFinite(t) && t > 0);
+    if (timestamps.length >= 2) {
+      monitoredDurationMs = Math.max(0, Math.max(...timestamps) - Math.min(...timestamps));
+    }
+  }
+
+  let monitoringStatus: 'active' | 'partial' | 'unavailable' | 'disabled' = 'unavailable';
+  if (telemetry.monitoringMode === 'disabled' || telemetry.monitoringStatus === 'disabled') {
+    monitoringStatus = 'disabled';
+  } else {
+    const hasCameraChecks = facePresentChecks > 0 || rawLogs.some(l => l.marker === 'CAMERA_CONNECTED');
+    const hasSessionOrMicSignals = rawLogs.some(l =>
+      ['TAB_HIDDEN', 'TAB_VISIBLE', 'MIC_CONNECTED', 'MIC_DISCONNECTED', 'CAMERA_PAUSED_VR_IMMERSION', 'SCREEN_SHARE_STARTED'].includes(l.marker)
+    );
+    if (vrHeadsetOcclusion || (hasCameraChecks && (cameraDisconnectCount > 0 || micPerm !== 'granted' || inferenceErrorCount > 3))) {
+      monitoringStatus = 'partial';
+    } else if (hasCameraChecks && camPerm === 'granted' && (mpStatus === 'ready' || facePresentChecks > 0)) {
+      monitoringStatus = 'active';
+    } else if (hasSessionOrMicSignals || camPerm === 'granted') {
+      monitoringStatus = 'partial';
+    } else {
+      monitoringStatus = 'unavailable';
+    }
+  }
+
+  const eventTimeline = rawLogs.slice(-40).map(l => ({
     timestamp: l.timestamp,
     iso_time: new Date(l.timestamp).toISOString(),
     event_type: l.marker,
@@ -1133,38 +1177,115 @@ export async function evaluateInterview(
     details: l.details || `Observed ${l.marker}`
   }));
 
-  const integrityStatus: 'Clean Session' | 'Minor Interruptions Observed' | 'Review Recommended' =
-    multipleFacesCount > 0 || tabSwitchCount > 2 || screenShareInterruptions > 1
-      ? 'Review Recommended'
-      : totalInterruptions > 0
-      ? 'Minor Interruptions Observed'
-      : 'Clean Session';
+  let integrityStatus:
+    | 'Clean Session'
+    | 'Minor Interruptions Observed'
+    | 'Review Recommended'
+    | 'Monitoring Data Unavailable'
+    | 'Unmonitored Practice'
+    | 'VR Occlusion Active';
 
-  const proctoringReport = {
+  if (monitoringStatus === 'disabled') {
+    integrityStatus = 'Unmonitored Practice';
+  } else if (monitoringStatus === 'unavailable' && rawLogs.length === 0) {
+    integrityStatus = 'Monitoring Data Unavailable';
+  } else if (multipleFacesCount > 0 || tabSwitchCount > 2 || screenShareInterruptions > 1) {
+    integrityStatus = 'Review Recommended';
+  } else if (vrHeadsetOcclusion && totalInterruptions === 0) {
+    integrityStatus = 'VR Occlusion Active';
+  } else if (totalInterruptions > 0) {
+    integrityStatus = 'Minor Interruptions Observed';
+  } else {
+    integrityStatus = 'Clean Session';
+  }
+
+  const limitations: string[] = [
+    'All webcam frames are processed locally in browser memory via MediaPipe FaceLandmarker (@mediapipe/tasks-vision); raw video frames are never uploaded or persisted.',
+    'Browser monitoring cannot detect external phones, second monitors, external AI tools, or plagiarism.',
+    'Facial landmark geometry cannot infer honesty, personality, confidence, or emotion and never penalizes interview assessment scores.'
+  ];
+  if (vrHeadsetOcclusion) {
+    limitations.push('Camera face tracking was paused during active immersive WebXR mode because a headset-mounted camera cannot observe the candidate’s face (expected physical occlusion, not a violation).');
+  }
+  if (monitoringStatus === 'disabled') {
+    limitations.push('Candidate selected Unmonitored Practice Mode; camera/MediaPipe monitoring was intentionally disabled.');
+  } else if (monitoringStatus === 'unavailable') {
+    limitations.push(String(telemetry.unavailableReason || 'Monitoring data unavailable because camera permission or MediaPipe model inference did not run during the session.'));
+  } else if (inferenceErrorCount > 0) {
+    limitations.push(`Recorded ${inferenceErrorCount} transient frame inference error(s) separately from candidate face absence.`);
+  }
+
+  const deterministicMonitoringSummary =
+    monitoringStatus === 'disabled'
+      ? 'Unmonitored Practice Mode: camera monitoring was disabled for this session.'
+      : monitoringStatus === 'unavailable'
+        ? 'Monitoring data unavailable: no camera or MediaPipe monitoring events were captured during this session.'
+        : `Monitoring (${monitoringStatus}) over ${Math.round(monitoredDurationMs / 1000)}s: ${facePresentChecks} face-visible check(s), ${faceMissingEvents.length} sustained absence event(s), ${multipleFacesCount} multi-face event(s), ${headMovementCount} sustained head-turn event(s), ${tabSwitchCount} tab switch(es), ${cameraDisconnectCount} camera interruption(s), and ${micInterruptions} mic interruption(s).`;
+
+  let practiceFeedbackSummary = deterministicMonitoringSummary;
+  let geminiSummaryGenerated = false;
+  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (geminiKey && geminiKey !== 'dummy_key' && (monitoringStatus === 'active' || monitoringStatus === 'partial') && rawLogs.length > 0) {
+    try {
+      const ai = new GoogleGenAI({ apiKey: geminiKey });
+      const chain = getGeminiModelChain();
+      const model = chain[0] || GEMINI_PRIMARY_MODEL;
+      const summaryPrompt = `Write a concise, neutral 2-sentence interview-readiness tip based strictly on these observed session telemetry counts (no assumptions, no dishonesty accusations, no invented numbers): monitoring_status=${monitoringStatus}, duration_sec=${Math.round(monitoredDurationMs / 1000)}, face_present_checks=${facePresentChecks}, sustained_face_missing=${faceMissingEvents.length}, multi_face_events=${multipleFacesCount}, sustained_head_turns=${headMovementCount}, tab_switches=${tabSwitchCount}, camera_interruptions=${cameraDisconnectCount}, mic_interruptions=${micInterruptions}, vr_headset_occlusion=${vrHeadsetOcclusion}.`;
+      const geminiPromise = ai.models.generateContent({ model, contents: summaryPrompt });
+      const timeoutPromise = new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), 3500));
+      const res: any = await Promise.race([geminiPromise, timeoutPromise]);
+      const txt = res?.text?.trim();
+      if (txt && txt.length > 15 && !/cheat|dishonest|lying|fraud/i.test(txt)) {
+        practiceFeedbackSummary = txt;
+        geminiSummaryGenerated = true;
+      }
+    } catch {
+      // Fall back cleanly to deterministic summary
+    }
+  }
+
+  const proctoringReport: NonNullable<InterviewAssessmentReport['proctoring_report']> = {
+    monitoring_status: monitoringStatus,
+    monitored_duration_ms: monitoredDurationMs,
+    monitoring_unavailable_reason: monitoringStatus === 'unavailable' || monitoringStatus === 'disabled'
+      ? String(telemetry.unavailableReason || (monitoringStatus === 'disabled' ? 'Unmonitored Practice Mode selected' : 'Camera or MediaPipe inference unavailable'))
+      : undefined,
+    vr_headset_occlusion: vrHeadsetOcclusion,
     observed_events: {
-      camera_permission: telemetry.cameraPermission || (facePresentChecks > 0 ? 'granted' : 'not_enabled'),
+      camera_permission: camPerm,
+      microphone_permission: micPerm,
       screen_share_permission: telemetry.screenSharePermission || 'not_requested',
       screen_share_active: Boolean(telemetry.screenShareActive),
+      mediapipe_status: mpStatus,
+      mediapipe_delegate: telemetry.mediapipeDelegate || null,
       face_present_checks: facePresentChecks,
       face_missing_count: faceMissingEvents.length,
       face_missing_duration_ms: faceMissingDurationMs,
+      face_recovered_count: faceRecoveredEvents.length,
       multiple_faces_count: multipleFacesCount,
       head_movement_count: headMovementCount,
+      head_orientation_counts: {
+        left: headLeftCount,
+        right: headRightCount,
+        down: headDownCount
+      },
       camera_disconnect_count: cameraDisconnectCount,
+      mic_interruptions: micInterruptions,
       screen_share_interruptions: screenShareInterruptions,
       tab_switch_count: tabSwitchCount,
       tab_hidden_duration_ms: tabHiddenDurationMs,
+      inference_error_count: inferenceErrorCount,
       total_interruptions: totalInterruptions,
       event_timeline: eventTimeline
     },
     interpretation: {
       integrity_status: integrityStatus,
-      head_movement_note: 'Head and gaze movements are recorded strictly as ergonomic observation telemetry and are NOT treated as evidence of cheating.',
-      phone_detection_note: 'No object or mobile phone detection model is active; monitoring uses MediaPipe FaceLandmarker and browser visibility/media-track telemetry only.',
-      summary:
-        integrityStatus === 'Clean Session'
-          ? 'No suspicious interruptions, multiple faces, or tab-switching events were observed during this session.'
-          : `Observed ${tabSwitchCount} tab switch(es), ${faceMissingEvents.length} face-missing interval(s), ${multipleFacesCount} multi-face frame(s), and ${screenShareInterruptions} screen-share interruption(s).`
+      head_movement_note: 'Only sustained (>1.8s) geometric head orientation changes are logged; normal blinking and brief eye glances are ignored.',
+      phone_detection_note: 'Phone, plagiarism, and external AI usage detection are not supported by browser camera telemetry.',
+      summary: deterministicMonitoringSummary,
+      limitations,
+      practice_feedback_summary: practiceFeedbackSummary,
+      gemini_summary_generated: geminiSummaryGenerated
     }
   };
 

@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Mic, MicOff, Video, VideoOff, Clock, Send, Loader2, Award, ClipboardCheck, Sparkles, Check, CheckCircle, ChevronRight, BookOpen, AlertCircle, Sun, Volume2, ZoomIn, ZoomOut, Smartphone, Layers, Radio } from 'lucide-react';
+import { ArrowLeft, Mic, MicOff, Video, VideoOff, Clock, Send, Loader2, Award, ClipboardCheck, Sparkles, Check, CheckCircle, ChevronRight, BookOpen, AlertCircle, Sun, Volume2, ZoomIn, ZoomOut, Smartphone, Layers, Radio, Maximize2, Minimize2, Shield, RotateCcw, Code } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { supabase } from '../lib/supabase';
 import { getAuthToken } from '../lib/auth';
@@ -20,7 +20,7 @@ import { AITranscriptCard } from '../components/interview/AITranscriptCard';
 import { CandidateTranscriptCard } from '../components/interview/CandidateTranscriptCard';
 import { VoiceControls } from '../components/interview/VoiceControls';
 import { QuestionQueue } from '../components/interview/QuestionQueue';
-import { BehaviorObserver, BehaviorLog } from '../lib/interview/behaviorObserver';
+import { BehaviorObserver, BehaviorLog, ObserverStatusSnapshot } from '../lib/interview/behaviorObserver';
 
 const INTERVIEWERS = [
   {
@@ -252,6 +252,7 @@ export default function Interview() {
   const queryCompany = queryParams.get('company') || '';
   const queryRole = queryParams.get('role') || '';
   const queryVR = queryParams.get('vr');
+  const queryReportId = queryParams.get('reportId') || '';
 
   // 2. React Router location state
   const state = (location.state || {}) as any;
@@ -313,7 +314,7 @@ export default function Interview() {
 
   // Lifecycle state management: LOADING | READY | ERROR | NO_CONTEXT
   const [interviewState, setInterviewState] = useState<'LOADING' | 'READY' | 'ERROR' | 'NO_CONTEXT'>(() => {
-    if (!targetCompany && !targetRole && !activeSetId && !querySetId && !state.setId && !scopedContext?.setId) {
+    if (!targetCompany && !targetRole && !activeSetId && !querySetId && !state.setId && !scopedContext?.setId && !queryReportId) {
       return 'NO_CONTEXT';
     }
     return 'LOADING';
@@ -337,17 +338,13 @@ export default function Interview() {
   // VR Floor Style setup options: wood | tiles
   const [floorStyle, setFloorStyle] = useState<'wood' | 'tiles'>('wood');
 
-  // Real-time computed evaluation metrics telemetry indicators
+  // Real-time computed speech cadence (zero fabricated confidence/eye-contact telemetry)
   const [metrics, setMetrics] = useState({
-    confidence: 84,
-    communication: 78,
-    technical: 81,
-    eyeContact: 92,
-    speakingSpeed: 130,
-    fillerCount: 1
+    speakingSpeed: 0,
+    fillerCount: 0
   });
 
-  const [mentorAdvice, setMentorAdvice] = useState("Excellent posture! Documenting key performance vectors on screen.");
+  const [mentorAdvice, setMentorAdvice] = useState("");
   const [recapMessage, setRecapMessage] = useState("");
 
   useEffect(() => {
@@ -373,13 +370,17 @@ export default function Interview() {
     }
   }, [isVRActive]);
 
-  // Adaptive user performance/score memory logic
+  // Optional prior assessment context (only shown if a real local score exists; never invented)
   useEffect(() => {
-    // Populate recap message on mode shift
     const saved = localStorage.getItem("latest_grade_score");
-    const prevScore = saved ? parseInt(saved) : (currentMode.pastScore || 71);
-    const lastTopic = currentMode.pastFocus || "System Design";
-    setRecapMessage(`In last week's trial, your score was ${prevScore}% with focus on ${lastTopic}. Today, our real-time spatial indicators and AI companion Naya AI are calibrated for your new goals.`);
+    if (saved) {
+      const prevScore = parseInt(saved, 10);
+      if (!Number.isNaN(prevScore)) {
+        setRecapMessage(`Your last recorded assessment score was ${prevScore}%.`);
+        return;
+      }
+    }
+    setRecapMessage("");
   }, [currentMode]);
 
   // Premium Web Audio Spatial Synthesizer Engine
@@ -542,41 +543,151 @@ export default function Interview() {
   const [cameraZ, setCameraZ] = useState(1.5);
   const [showTips, setShowTips] = useState(true);
 
-  // Pre-interview Instructions & Hardware Verification Modal State
+  // Pre-interview Instructions, Hardware Verification & Authentic Monitoring State
   const [showPreInterviewModal, setShowPreInterviewModal] = useState<boolean>(true);
   const [showVREvidenceModal, setShowVREvidenceModal] = useState<boolean>(false);
   const [showVrCodeModal, setShowVrCodeModal] = useState<boolean>(false);
   const isGradingRef = useRef(false);
+  const [monitoringMode, setMonitoringMode] = useState<'monitored' | 'disabled'>('monitored');
   const [micPermissionStatus, setMicPermissionStatus] = useState<'checking' | 'granted' | 'denied'>('checking');
+  const [micAudioLevel, setMicAudioLevel] = useState<number>(0);
+  const [micInputDetected, setMicInputDetected] = useState<boolean>(false);
   const [cameraPermissionStatus, setCameraPermissionStatus] = useState<'checking' | 'granted' | 'denied'>('checking');
-  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [precheckFaceStatus, setPrecheckFaceStatus] = useState<'waiting' | 'visible' | 'not_detected' | 'multiple_faces' | 'model_failed'>('waiting');
+  const [observerStatus, setObserverStatus] = useState<ObserverStatusSnapshot>({
+    modelStatus: 'uninitialized',
+    delegate: null,
+    initError: null,
+    isObserving: false,
+    isPausedForVR: false,
+    visibleFaceCount: 0,
+    headPose: 'unknown',
+    inferenceSuccessCount: 0,
+    inferenceErrorCount: 0,
+    lastFrameAt: null
+  });
+  const [browserCaps, setBrowserCaps] = useState({
+    mediaDevices: typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia),
+    webgl: false,
+    speechRecognition: typeof window !== 'undefined' && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition),
+    webxrApi: typeof navigator !== 'undefined' && Boolean((navigator as any).xr),
+    webxrImmersiveVR: 'checking' as 'checking' | 'supported' | 'unsupported'
+  });
 
-  // Live Camera & Screen Share state for candidate proctoring
+  // Mobile Responsive VR & WebXR Mode State
+  const vrRootRef = useRef<HTMLDivElement | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerWidth < 1024 : false);
+  const [isPortrait, setIsPortrait] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false);
+  const [isFullscreenMobile, setIsFullscreenMobile] = useState<boolean>(false);
+  const [isWebXRImmersed, setIsWebXRImmersed] = useState<boolean>(false);
+  const vrHeadsetUsedRef = useRef<boolean>(false);
+  const monitoringStartMsRef = useRef<number | null>(null);
+  const monitoredDurationAccumRef = useRef<number>(0);
+
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const micProbeCleanupRef = useRef<(() => void) | null>(null);
+  const micMonitorStreamRef = useRef<MediaStream | null>(null);
+
+  // Live Camera & Screen Share state for candidate monitoring
   const [isCameraOn, setIsCameraOn] = useState(false);
   const [activeStream, setActiveStream] = useState<MediaStream | null>(null);
+  const activeStreamRef = useRef<MediaStream | null>(null);
+  useEffect(() => { activeStreamRef.current = activeStream; }, [activeStream]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [screenSharePermissionStatus, setScreenSharePermissionStatus] = useState<'not_requested' | 'granted' | 'denied'>('not_requested');
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  useEffect(() => { screenStreamRef.current = screenStream; }, [screenStream]);
   const screenShareStartRef = useRef<number | null>(null);
   const tabHiddenSinceRef = useRef<number | null>(null);
 
-  // Re-attach stream when entering/exiting VR mode
+  const stopMicProbe = () => {
+    if (micProbeCleanupRef.current) {
+      micProbeCleanupRef.current();
+      micProbeCleanupRef.current = null;
+    }
+  };
+
+  const startMicProbe = (stream: MediaStream) => {
+    stopMicProbe();
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      let raf = 0;
+      let closed = false;
+
+      stream.getAudioTracks().forEach(track => {
+        track.onended = () => {
+          setBehaviorLogs(prev => [
+            ...prev,
+            { timestamp: Date.now(), marker: 'MIC_DISCONNECTED', confidence: 1.0, details: 'Microphone audio track ended unexpectedly' }
+          ]);
+        };
+      });
+
+      const tick = () => {
+        if (closed) return;
+        analyser.getByteTimeDomainData(dataArray);
+        let sumSq = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          const norm = (dataArray[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        const rms = Math.sqrt(sumSq / dataArray.length);
+        const pct = Math.min(100, Math.round(rms * 420));
+        setMicAudioLevel(pct);
+        if (pct >= 4) setMicInputDetected(true);
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+
+      micProbeCleanupRef.current = () => {
+        closed = true;
+        cancelAnimationFrame(raf);
+        try { source.disconnect(); } catch {}
+        try { ctx.close(); } catch {}
+        stream.getTracks().forEach(t => t.stop());
+      };
+    } catch {
+      stream.getTracks().forEach(t => t.stop());
+    }
+  };
+
+  // Re-attach camera video stream cleanly across Normal/VR/Pre-check mounts
   useEffect(() => {
     if (videoRef.current && activeStream) {
       videoRef.current.srcObject = activeStream;
+      videoRef.current.play?.().catch(() => {});
     }
-  }, [isVRActive, activeStream]);
+    if (previewVideoRef.current && activeStream) {
+      previewVideoRef.current.srcObject = activeStream;
+      previewVideoRef.current.play?.().catch(() => {});
+    }
+  }, [isVRActive, activeStream, showPreInterviewModal, isCameraOn]);
 
-  // Request & Toggle Permissions with Real Device Status
+  // Request & Retry Permissions with Real Device Status
   const requestMicPermission = async () => {
+    setMicPermissionStatus('checking');
+    setMicAudioLevel(0);
+    setMicInputDetected(false);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       setMicPermissionStatus('granted');
-      stream.getTracks().forEach(t => t.stop());
+      startMicProbe(stream);
     } catch (err) {
       console.warn("Microphone permission denied:", err);
       setMicPermissionStatus('denied');
+      stopMicProbe();
     }
   };
 
@@ -584,6 +695,7 @@ export default function Interview() {
     stream.getVideoTracks().forEach(track => {
       track.onended = () => {
         setIsCameraOn(false);
+        setPrecheckFaceStatus('waiting');
         setBehaviorLogs(prev => [
           ...prev,
           {
@@ -598,22 +710,34 @@ export default function Interview() {
   };
 
   const requestCameraPermission = async () => {
+    setCameraPermissionStatus('checking');
+    setPrecheckFaceStatus('waiting');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      if (activeStreamRef.current) {
+        activeStreamRef.current.getVideoTracks().forEach(t => t.stop());
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+      });
       attachCameraTrackListeners(stream);
       setActiveStream(stream);
       setIsCameraOn(true);
       setCameraPermissionStatus('granted');
-      setBehaviorLogs(prev => [
-        ...prev,
-        { timestamp: Date.now(), marker: 'CAMERA_CONNECTED', confidence: 1.0, details: 'Candidate camera stream active' }
-      ]);
-      if (videoRef.current) videoRef.current.srcObject = stream;
-      if (previewVideoRef.current) previewVideoRef.current.srcObject = stream;
+      setMonitoringMode('monitored');
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.play?.().catch(() => {});
+      }
+      if (previewVideoRef.current) {
+        previewVideoRef.current.srcObject = stream;
+        previewVideoRef.current.play?.().catch(() => {});
+      }
+      await behaviorObserverRef.current?.initialize();
     } catch (err) {
       console.warn("Camera access denied:", err);
       setIsCameraOn(false);
       setCameraPermissionStatus('denied');
+      setPrecheckFaceStatus('waiting');
     }
   };
 
@@ -692,54 +816,169 @@ export default function Interview() {
 
   const toggleCamera = async () => {
     if (isCameraOn && activeStream) {
-      activeStream.getVideoTracks().forEach(t => t.stop());
+      behaviorObserverRef.current?.stopObserving();
+      activeStream.getVideoTracks().forEach(t => {
+        t.onended = null;
+        t.stop();
+      });
       setActiveStream(null);
       setIsCameraOn(false);
       setCameraPermissionStatus('denied');
+      setBehaviorLogs(prev => [
+        ...prev,
+        { timestamp: Date.now(), marker: 'CAMERA_DISCONNECTED', confidence: 1.0, details: 'Candidate toggled camera off' }
+      ]);
     } else {
       await requestCameraPermission();
     }
   };
 
-  // Behavior Observation
+  const releaseAllMonitoringResources = () => {
+    if (monitoringStartMsRef.current !== null) {
+      monitoredDurationAccumRef.current += Math.max(0, Date.now() - monitoringStartMsRef.current);
+      monitoringStartMsRef.current = null;
+    }
+    stopMicProbe();
+    behaviorObserverRef.current?.dispose();
+    if (activeStreamRef.current) {
+      activeStreamRef.current.getTracks().forEach(t => {
+        t.onended = null;
+        t.stop();
+      });
+      setActiveStream(null);
+    }
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach(t => {
+        t.onended = null;
+        t.stop();
+      });
+      setScreenStream(null);
+      setIsScreenSharing(false);
+    }
+    if (micMonitorStreamRef.current) {
+      micMonitorStreamRef.current.getTracks().forEach(t => {
+        t.onended = null;
+        t.stop();
+      });
+      micMonitorStreamRef.current = null;
+    }
+    setIsCameraOn(false);
+  };
+
+  // Behavior Observation & Real MediaPipe Status Snapshot
   const [behaviorLogs, setBehaviorLogs] = useState<BehaviorLog[]>([]);
   const behaviorObserverRef = useRef<BehaviorObserver | null>(null);
 
   useEffect(() => {
-    behaviorObserverRef.current = new BehaviorObserver((log) => {
-      setBehaviorLogs((prev) => [...prev, log]);
-      console.log("[Behavior Observation]", log);
-    });
+    behaviorObserverRef.current = new BehaviorObserver(
+      (log) => {
+        setBehaviorLogs((prev) => [...prev, log]);
+        console.log("[Behavior Observation]", log);
+      },
+      (status) => {
+        setObserverStatus(status);
+      }
+    );
     behaviorObserverRef.current.initialize();
-    
+
     return () => {
-      behaviorObserverRef.current?.stopObserving();
+      releaseAllMonitoringResources();
     };
   }, []);
 
-  // Auto-probe camera and microphone permissions on initial mount
+  // Browser capability detection (MediaDevices, WebGL, SpeechRecognition, async WebXR immersive-vr)
+  useEffect(() => {
+    let cancelled = false;
+    const detectCaps = async () => {
+      let webgl = false;
+      try {
+        const canvas = document.createElement('canvas');
+        webgl = Boolean(window.WebGLRenderingContext && (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')));
+      } catch {}
+
+      let xrSupported: 'supported' | 'unsupported' = 'unsupported';
+      try {
+        const xr = (navigator as any).xr;
+        if (xr && typeof xr.isSessionSupported === 'function') {
+          const ok = await xr.isSessionSupported('immersive-vr');
+          xrSupported = ok ? 'supported' : 'unsupported';
+        }
+      } catch {
+        xrSupported = 'unsupported';
+      }
+
+      if (!cancelled) {
+        setBrowserCaps({
+          mediaDevices: Boolean(navigator.mediaDevices?.getUserMedia),
+          webgl,
+          speechRecognition: Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition),
+          webxrApi: Boolean((navigator as any).xr),
+          webxrImmersiveVR: xrSupported
+        });
+      }
+    };
+    detectCaps();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Track responsive viewport & rotation for Mobile VR / 3D landscape layout
+  useEffect(() => {
+    const syncViewport = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      setIsMobileViewport(w < 1024);
+      setIsPortrait(h > w);
+    };
+    const handleFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreenMobile(false);
+      }
+    };
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+      document.removeEventListener('fullscreenchange', handleFsChange);
+    };
+  }, []);
+
+  // Auto-probe camera and microphone permissions on initial mount (only during pre-check; stops probes on exit)
   useEffect(() => {
     let unmounted = false;
     const probeDevices = async () => {
       if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-        // Probe Mic
+        // Probe Mic + live RMS level meter
         try {
           const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          if (!unmounted) setMicPermissionStatus('granted');
-          micStream.getTracks().forEach(t => t.stop());
+          if (!unmounted) {
+            setMicPermissionStatus('granted');
+            startMicProbe(micStream);
+          } else {
+            micStream.getTracks().forEach(t => t.stop());
+          }
         } catch {
           if (!unmounted) setMicPermissionStatus('denied');
         }
 
-        // Probe Camera
+        // Probe Camera + live MediaPipe pre-check stream
         try {
-          const camStream = await navigator.mediaDevices.getUserMedia({ video: true });
+          const camStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+          });
           if (!unmounted) {
+            attachCameraTrackListeners(camStream);
             setActiveStream(camStream);
             setIsCameraOn(true);
             setCameraPermissionStatus('granted');
             if (videoRef.current) videoRef.current.srcObject = camStream;
             if (previewVideoRef.current) previewVideoRef.current.srcObject = camStream;
+          } else {
+            camStream.getTracks().forEach(t => t.stop());
           }
         } catch {
           if (!unmounted) {
@@ -758,19 +997,51 @@ export default function Interview() {
     probeDevices();
     return () => {
       unmounted = true;
+      stopMicProbe();
     };
   }, []);
 
+  // Live pre-interview MediaPipe face visibility verification on preview video
   useEffect(() => {
-    if (isCameraOn && activeStream) {
-      if (videoRef.current) videoRef.current.srcObject = activeStream;
-      if (previewVideoRef.current) previewVideoRef.current.srcObject = activeStream;
-      // Start behavioral observation
-      if (behaviorObserverRef.current && videoRef.current) {
-        behaviorObserverRef.current.startObserving(videoRef.current);
+    if (!showPreInterviewModal || monitoringMode !== 'monitored' || !isCameraOn || !activeStream) return;
+    if (observerStatus.modelStatus === 'failed') {
+      setPrecheckFaceStatus('model_failed');
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const vid = previewVideoRef.current;
+      const obs = behaviorObserverRef.current;
+      if (!vid || !obs) return;
+      const probe = obs.probeFrame(vid);
+      if (!probe.ok) {
+        if (obs.getStatus().modelStatus === 'failed') setPrecheckFaceStatus('model_failed');
+        return;
+      }
+      if (probe.faceCount === 1) setPrecheckFaceStatus('visible');
+      else if (probe.faceCount > 1) setPrecheckFaceStatus('multiple_faces');
+      else setPrecheckFaceStatus('not_detected');
+    }, 350);
+    return () => window.clearInterval(timer);
+  }, [showPreInterviewModal, monitoringMode, isCameraOn, activeStream, observerStatus.modelStatus]);
+
+  // Start real interview monitoring ONLY after pre-interview modal closes and monitored mode is active
+  useEffect(() => {
+    if (showPreInterviewModal) return;
+    stopMicProbe();
+    if (monitoringMode === 'monitored' && isCameraOn && activeStream && observerStatus.modelStatus === 'ready') {
+      const targetVideo = videoRef.current || previewVideoRef.current;
+      if (targetVideo) {
+        if (monitoringStartMsRef.current === null) {
+          monitoringStartMsRef.current = Date.now();
+          setBehaviorLogs(prev => {
+            if (prev.some(l => l.marker === 'CAMERA_CONNECTED')) return prev;
+            return [...prev, { timestamp: Date.now(), marker: 'CAMERA_CONNECTED', confidence: 1.0, details: 'Candidate camera stream and MediaPipe monitoring started' }];
+          });
+        }
+        behaviorObserverRef.current?.startObserving(targetVideo);
       }
     }
-  }, [isCameraOn, activeStream]);
+  }, [showPreInterviewModal, monitoringMode, isCameraOn, activeStream, isVRActive, observerStatus.modelStatus]);
 
   const handleToggleSpeaking = () => {
     if (isSpeaking) {
@@ -816,18 +1087,78 @@ export default function Interview() {
     playSpatialAudioPing(0.65, 600, 'sine');
   };
 
-  const enterVRMode = () => {
-    const sceneEl = document.querySelector('a-scene');
-    if (!navigator.xr) {
-      setErrorMessage('WebXR is not supported by this browser or device. You can continue in the 3D desktop room.');
+  const vrPresentationMode: 'desktop_3d' | 'mobile_landscape_3d' | 'webxr_immersive' = isWebXRImmersed
+    ? 'webxr_immersive'
+    : (isMobileViewport || isFullscreenMobile)
+      ? 'mobile_landscape_3d'
+      : 'desktop_3d';
+
+  const enterFullscreenMobile3D = async () => {
+    setIsFullscreenMobile(true);
+    try {
+      if (vrRootRef.current && typeof vrRootRef.current.requestFullscreen === 'function') {
+        await vrRootRef.current.requestFullscreen();
+      }
+    } catch {}
+    try {
+      const ori: any = screen.orientation;
+      if (ori && typeof ori.lock === 'function') {
+        await ori.lock('landscape');
+      }
+    } catch {}
+  };
+
+  const exitVRMode = async () => {
+    const sceneEl = document.querySelector('a-scene') as any;
+    try {
+      if (isWebXRImmersed && sceneEl && typeof sceneEl.exitVR === 'function') {
+        await sceneEl.exitVR();
+      }
+    } catch {}
+    try {
+      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        await document.exitFullscreen();
+      }
+    } catch {}
+    try {
+      const ori: any = screen.orientation;
+      if (ori && typeof ori.unlock === 'function') {
+        ori.unlock();
+      }
+    } catch {}
+    setIsWebXRImmersed(false);
+    setIsFullscreenMobile(false);
+    behaviorObserverRef.current?.setPausedForVR(false);
+  };
+
+  const enterVRMode = async () => {
+    const sceneEl = document.querySelector('a-scene') as any;
+    let supported = false;
+    try {
+      const xr = (navigator as any).xr;
+      if (xr && typeof xr.isSessionSupported === 'function') {
+        supported = await xr.isSessionSupported('immersive-vr');
+      }
+    } catch {
+      supported = false;
+    }
+
+    setBrowserCaps(prev => ({ ...prev, webxrImmersiveVR: supported ? 'supported' : 'unsupported' }));
+
+    if (!supported) {
+      setErrorMessage('WebXR immersive headset mode is not supported on this browser/device. Switched to Fullscreen 3D Fallback (non-stereoscopic).');
+      await enterFullscreenMobile3D();
       return;
     }
-    if (sceneEl) {
+
+    if (sceneEl && typeof sceneEl.enterVR === 'function') {
       try {
-        (sceneEl as any).enterVR();
+        await sceneEl.enterVR();
         playSpatialAudioPing(0.85, 880, 'sine');
       } catch (e) {
         console.warn("VR entry failure:", e);
+        setErrorMessage('Unable to launch stereoscopic WebXR session. Switched to Fullscreen 3D Fallback (non-stereoscopic).');
+        await enterFullscreenMobile3D();
       }
     }
   };
@@ -1228,6 +1559,9 @@ export default function Interview() {
     const currentSetId = activeSetId;
     const currentSessId = sessionId || `SES_${Date.now()}`;
     
+    const currentMonitoredMs = monitoredDurationAccumRef.current +
+      (monitoringStartMsRef.current !== null ? Math.max(0, Date.now() - monitoringStartMsRef.current) : 0);
+
     const payload = {
       session_id: currentSessId,
       question_set_id: currentSetId,
@@ -1240,6 +1574,25 @@ export default function Interview() {
       code_answers: codeAnswers,
       code_execution_results: codeExecutionResults,
       behavior_logs: behaviorLogs,
+      proctoring_telemetry: {
+        monitoringMode,
+        monitoringStatus: monitoringMode === 'disabled'
+          ? 'disabled'
+          : vrHeadsetUsedRef.current
+            ? 'partial'
+            : (cameraPermissionStatus === 'granted' && observerStatus.modelStatus === 'ready')
+              ? 'active'
+              : 'unavailable',
+        monitoredDurationMs: currentMonitoredMs,
+        cameraPermission: cameraPermissionStatus,
+        micPermission: micPermissionStatus,
+        screenSharePermission: screenSharePermissionStatus,
+        screenShareActive: isScreenSharing,
+        mediapipeStatus: observerStatus.modelStatus,
+        mediapipeDelegate: observerStatus.delegate,
+        inferenceErrorCount: observerStatus.inferenceErrorCount,
+        vrHeadsetOcclusion: vrHeadsetUsedRef.current
+      },
       is_completed: isCompleted
     };
 
@@ -1401,6 +1754,15 @@ export default function Interview() {
           setAnswers(restoredAnswers);
           setCodeAnswers(restoredCodeAnswers);
           setCodeExecutionResults(restoredCodeExec);
+          if (Array.isArray(existingSession.behavior_logs) && existingSession.behavior_logs.length > 0) {
+            setBehaviorLogs(existingSession.behavior_logs);
+          }
+          if (existingSession.proctoring_telemetry?.monitoringMode === 'disabled') {
+            setMonitoringMode('disabled');
+          }
+          if (typeof existingSession.proctoring_telemetry?.monitoredDurationMs === 'number') {
+            monitoredDurationAccumRef.current = existingSession.proctoring_telemetry.monitoredDurationMs;
+          }
           if (Object.keys(restoredAnswers).length > 0 || Object.keys(restoredCodeAnswers).length > 0) {
             setShowPreInterviewModal(false);
             // Rebuild chatHistory from restored answers so final report assessment always has full transcript context
@@ -1472,8 +1834,8 @@ export default function Interview() {
             if (storedToken) {
               reqHeaders['x-session-token'] = storedToken;
             }
-            if (authSession?.access_token) {
-              reqHeaders['Authorization'] = `Bearer ${authSession.access_token}`;
+            if (authToken) {
+              reqHeaders['Authorization'] = `Bearer ${authToken}`;
             }
 
             const initSaveRes = await fetch('/api/interview/session/save', {
@@ -1506,6 +1868,39 @@ export default function Interview() {
       setLoadingQuestions(false);
     }
   };
+
+  // Hydrate persisted Final Assessment Report when page reloads with ?reportId=
+  useEffect(() => {
+    if (!queryReportId) return;
+    let cancelled = false;
+    const hydrateReport = async () => {
+      try {
+        const token = await getAuthToken();
+        const storedToken = typeof window !== 'undefined' && activeSetId
+          ? localStorage.getItem(`interview_session_token_${activeSetId}`)
+          : null;
+        const headers: Record<string, string> = {};
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        if (storedToken) headers['x-session-token'] = storedToken;
+
+        const res = await fetch(`/api/interview/report/${encodeURIComponent(queryReportId)}`, { headers });
+        if (res.ok && !cancelled) {
+          const rpt = await res.json();
+          if (rpt && typeof rpt.overall_score === 'number') {
+            setGradeResult(rpt);
+            setShowPreInterviewModal(false);
+            setInterviewState('READY');
+          }
+        }
+      } catch (err) {
+        console.warn("[Interview] Report reload hydration warning:", err);
+      }
+    };
+    hydrateReport();
+    return () => {
+      cancelled = true;
+    };
+  }, [queryReportId, activeSetId]);
 
   // Run initial fetch for canonical questions
   useEffect(() => {
@@ -1683,11 +2078,11 @@ export default function Interview() {
     setLiveFinalTranscript("");
     setLiveInterimTranscript("");
 
-    // Calculate real-time visual telemetry fluctuations
+    // Calculate real-time spoken/typed word rate (no fabricated biometrics)
     const wordCount = trimmedMessage.split(/\s+/).filter(Boolean).length;
-    const computedSpeed = wordCount > 0 ? Math.min(210, Math.max(90, Math.floor((wordCount / 12) * 140))) : 130;
-    const hasFillers = trimmedMessage.toLowerCase().includes("um") || trimmedMessage.toLowerCase().includes("like") || trimmedMessage.toLowerCase().includes("uh");
-    
+    const computedSpeed = wordCount > 0 ? Math.min(210, Math.max(60, Math.round(wordCount * 4))) : 0;
+    const hasFillers = /\b(um|uh|like)\b/i.test(trimmedMessage);
+
     setMetrics(prev => ({
       ...prev,
       speakingSpeed: computedSpeed,
@@ -1873,6 +2268,21 @@ export default function Interview() {
         reqHeaders['x-session-token'] = storedSessionToken;
       }
 
+      const finalMonitoredDurationMs =
+        monitoringMode === 'disabled'
+          ? 0
+          : monitoredDurationAccumRef.current +
+            (monitoringStartMsRef.current !== null ? Math.max(0, Date.now() - monitoringStartMsRef.current) : 0);
+
+      const unavailableReason =
+        monitoringMode === 'disabled'
+          ? 'Unmonitored Practice Mode selected by candidate.'
+          : cameraPermissionStatus !== 'granted'
+            ? 'Camera permission denied or camera unavailable.'
+            : observerStatus.modelStatus === 'failed'
+              ? (observerStatus.initError || 'MediaPipe FaceLandmarker model failed to initialize.')
+              : undefined;
+
       const res = await fetch('/api/interview/grade', {
         method: 'POST',
         headers: reqHeaders,
@@ -1893,9 +2303,25 @@ export default function Interview() {
           codeExecutionResults: effectiveCodeExec,
           behaviorLogs: behaviorLogs,
           proctoringTelemetry: {
+            monitoringMode,
+            monitoringStatus:
+              monitoringMode === 'disabled'
+                ? 'disabled'
+                : vrHeadsetUsedRef.current
+                  ? 'partial'
+                  : (cameraPermissionStatus === 'granted' && observerStatus.modelStatus === 'ready')
+                    ? 'active'
+                    : 'unavailable',
+            monitoredDurationMs: finalMonitoredDurationMs,
             cameraPermission: cameraPermissionStatus,
+            micPermission: micPermissionStatus,
             screenSharePermission: screenSharePermissionStatus,
-            screenShareActive: isScreenSharing
+            screenShareActive: isScreenSharing,
+            mediapipeStatus: observerStatus.modelStatus,
+            mediapipeDelegate: observerStatus.delegate,
+            inferenceErrorCount: observerStatus.inferenceErrorCount,
+            vrHeadsetOcclusion: vrHeadsetUsedRef.current,
+            unavailableReason
           },
           interviewMode: isVRActive ? 'vr' : 'normal'
         })
@@ -1916,6 +2342,7 @@ export default function Interview() {
       }
 
       setGradeResult(reportCard);
+      releaseAllMonitoringResources();
 
       // Update URL search params with reportId=deterministicReportId so the Final Report view has a clean permalink
       if (typeof window !== 'undefined' && window.history?.replaceState) {
@@ -2131,11 +2558,39 @@ export default function Interview() {
 
   // Lifecycle State 4: READY (Render Normal or WebXR VR Room)
   return (
-    <div className="relative w-full h-screen bg-transparent text-white overflow-hidden select-none">
+    <div
+      ref={vrRootRef}
+      className={isVRActive ? "relative vr-safe-viewport bg-transparent text-white overflow-hidden select-none" : "relative w-full min-h-screen bg-transparent text-white overflow-x-hidden select-none"}
+    >
       <div id="vr-ui-overlay" className="absolute inset-0 pointer-events-none z-40">
         {errorMessage && interviewState === 'READY' && (
-          <div className="absolute top-16 left-1/2 -translate-x-1/2 max-w-xl px-4 py-2 rounded-lg bg-amber-950/90 border border-amber-700/70 text-amber-100 text-xs text-center shadow-lg">
-            {errorMessage}
+          <div className="fixed top-24 sm:top-16 left-3 max-w-[260px] sm:max-w-sm px-3 py-1.5 rounded-lg bg-amber-950/95 border border-amber-700/70 text-amber-100 text-[10px] sm:text-xs text-left shadow-lg pointer-events-auto flex items-start justify-between gap-2 z-50">
+            <span>{errorMessage}</span>
+            <button
+              type="button"
+              onClick={() => setErrorMessage('')}
+              className="text-amber-300 hover:text-white font-bold px-1.5 py-0.5 rounded cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {/* Mobile Portrait Orientation Notice (VR 3D Room works best in landscape) */}
+        {isVRActive && isMobileViewport && isPortrait && !showPreInterviewModal && !gradeResult && (
+          <div className="pointer-events-auto fixed top-14 inset-x-3 z-40 bg-zinc-950/90 border border-cyan-500/50 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-cyan-100 shadow-xl backdrop-blur-md">
+            <span className="font-medium leading-tight">
+              Landscape view recommended for 3D VR room. Rotate phone or enter fullscreen.
+            </span>
+            {!isFullscreenMobile && (
+              <button
+                type="button"
+                onClick={enterFullscreenMobile3D}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500 text-zinc-950 font-bold text-[10px] uppercase cursor-pointer"
+              >
+                Fullscreen
+              </button>
+            )}
           </div>
         )}
       
@@ -2192,28 +2647,57 @@ export default function Interview() {
       
       {/* VR HUD BAR Overlay (rendered in VR mode) */}
       {isVRActive && (
-        <div className="absolute top-0 inset-x-0 p-3 px-6 flex justify-between items-center z-10 pointer-events-none">
+        <div className="absolute top-0 inset-x-0 px-3 sm:px-6 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2 flex flex-wrap justify-between items-center gap-2 z-20 pointer-events-none">
           
-          {/* Left Side: Exit + Role Badge */}
-          <div className="flex gap-2 items-center flex-nowrap">
-            <button 
+          {/* Left Side: Exit + Standard Mode + Role + Mode Badge */}
+          <div className="flex gap-1.5 sm:gap-2 items-center flex-wrap">
+            <button
+              type="button"
               onClick={() => {
+                releaseAllMonitoringResources();
                 if (geminiLiveClient) geminiLiveClient.stopAudio();
                 navigate('/');
               }}
-              className="pointer-events-auto px-3 py-1.5 rounded-lg bg-red-950/60 border border-red-800/80 text-red-200 hover:bg-red-500 hover:text-zinc-950 shadow-md transition-all flex items-center gap-1.5 font-bold text-[10px] uppercase cursor-pointer"
+              className="pointer-events-auto px-2.5 sm:px-3 py-1.5 rounded-lg bg-red-950/80 border border-red-800/80 text-red-200 hover:bg-red-500 hover:text-zinc-950 shadow-md transition-all flex items-center gap-1 font-bold text-[10px] uppercase cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Exit
             </button>
-            <span className="px-3 py-1.5 rounded-lg bg-zinc-900/80 border border-zinc-800/80 backdrop-blur-md text-zinc-300 font-mono text-[9px] font-bold uppercase tracking-wider shadow-xs hidden sm:inline-block">
+            <button
+              type="button"
+              onClick={() => {
+                exitVRMode();
+                setIsVRActive(false);
+                persistSessionProgress(
+                  questions[currentQuestionIndex]?.question_id || 'Q001',
+                  currentQuestionIndex + 1,
+                  answers,
+                  false
+                );
+              }}
+              className="pointer-events-auto px-2.5 py-1.5 rounded-lg bg-zinc-900/90 border border-zinc-700 text-zinc-200 hover:border-cyan-400 hover:text-cyan-300 font-mono text-[9px] font-bold uppercase cursor-pointer"
+              title="Switch to Normal UI without losing answers or questions"
+            >
+              Standard View
+            </button>
+            <span className="px-2.5 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 backdrop-blur-md text-zinc-300 font-mono text-[9px] font-bold uppercase tracking-wider shadow-xs hidden sm:inline-block">
               {targetCompany} • {targetRole}
             </span>
-            <span className="px-2.5 py-1.5 rounded-lg bg-zinc-900/80 border border-zinc-800/80 backdrop-blur-md text-cyan-400 font-mono text-[9px] font-bold shadow-xs">
+            <span className="px-2 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 backdrop-blur-md text-cyan-400 font-mono text-[9px] font-bold shadow-xs">
               {questions[currentQuestionIndex]?.question_id || `Q${currentQuestionIndex + 1}`}
             </span>
+            <span
+              data-testid="vr-presentation-mode-badge"
+              className="px-2 py-1.5 rounded-lg bg-zinc-900/90 border border-cyan-500/40 text-cyan-300 font-mono text-[9px] font-bold hidden md:inline-block"
+            >
+              {vrPresentationMode === 'webxr_immersive'
+                ? 'WebXR Stereoscopic VR'
+                : vrPresentationMode === 'mobile_landscape_3d'
+                  ? 'Mobile Fullscreen 3D (Non-Stereoscopic)'
+                  : 'Desktop Interactive 3D'}
+            </span>
             {questions[currentQuestionIndex] && (
-              <span className={`px-2.5 py-1.5 rounded-lg border backdrop-blur-md font-mono text-[9px] font-bold shadow-xs hidden md:inline-block ${
+              <span className={`px-2 py-1.5 rounded-lg border backdrop-blur-md font-mono text-[9px] font-bold shadow-xs hidden lg:inline-block ${
                 questions[currentQuestionIndex].category === 'REPORTED'
                   ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300'
                   : questions[currentQuestionIndex].category === 'RESUME_BASED'
@@ -2241,50 +2725,76 @@ export default function Interview() {
             )}
             {questions[currentQuestionIndex] && (
               <button
+                type="button"
                 onClick={() => setShowVREvidenceModal(true)}
-                className="pointer-events-auto px-2.5 py-1.5 rounded-lg bg-zinc-900/90 border border-cyan-500/60 text-cyan-400 hover:bg-cyan-500 hover:text-zinc-950 transition-all font-mono text-[9px] font-bold shadow-xs cursor-pointer flex items-center gap-1"
+                className="pointer-events-auto px-2 py-1.5 rounded-lg bg-zinc-900/90 border border-cyan-500/60 text-cyan-400 hover:bg-cyan-500 hover:text-zinc-950 transition-all font-mono text-[9px] font-bold shadow-xs cursor-pointer flex items-center gap-1"
                 title="View Verified Question Evidence & Sources"
               >
                 <BookOpen className="w-3 h-3" />
-                <span>Evidence</span>
+                <span className="hidden sm:inline">Evidence</span>
               </button>
             )}
           </div>
 
-          {/* Right Side: Timer + Mic + Actions */}
-          <div className="flex gap-2 flex-nowrap items-center">
-            <div className="px-3 py-1.5 rounded-lg bg-zinc-900/80 border border-zinc-800/80 shadow-xs backdrop-blur-md flex items-center gap-1.5 text-zinc-200 pointer-events-auto">
-              <Clock className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
-              <span className="font-mono text-[11px] font-bold leading-none">{formatTime(timeLeft)}</span>
+          {/* Right Side: Timer + Monitoring Pill + Enter VR + Mic + Report + Settings */}
+          <div className="flex gap-1.5 sm:gap-2 flex-wrap items-center">
+            <div className="px-2.5 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 shadow-xs backdrop-blur-md flex items-center gap-1.5 text-zinc-200 pointer-events-auto">
+              <Clock className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="font-mono text-[10px] sm:text-[11px] font-bold leading-none">{formatTime(timeLeft)}</span>
             </div>
+
+            {isFullscreenMobile || isWebXRImmersed ? (
+              <button
+                type="button"
+                onClick={exitVRMode}
+                className="pointer-events-auto px-2.5 py-1.5 rounded-lg bg-rose-900/80 border border-rose-500/60 text-rose-100 font-mono text-[9px] font-bold uppercase flex items-center gap-1 cursor-pointer"
+              >
+                <Minimize2 className="w-3 h-3" />
+                Exit Fullscreen
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="enter-vr-button"
+                onClick={enterVRMode}
+                className="pointer-events-auto px-2.5 sm:px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-black uppercase text-[9px] tracking-wider shadow-sm flex items-center gap-1 cursor-pointer"
+                title={browserCaps.webxrImmersiveVR === 'supported' ? 'Enter WebXR Stereoscopic VR' : 'WebXR unavailable: opens Fullscreen 3D Mobile Fallback'}
+              >
+                <Maximize2 className="w-3 h-3" />
+                Enter VR
+              </button>
+            )}
             
             <button
+              type="button"
               onClick={toggleListen}
-              className={`pointer-events-auto px-3 py-1.5 rounded-lg border backdrop-blur-md flex items-center gap-1.5 text-[9px] uppercase font-bold tracking-wider transition-all shadow-xs ${
+              className={`pointer-events-auto px-2.5 sm:px-3 py-1.5 rounded-lg border backdrop-blur-md flex items-center gap-1 text-[9px] uppercase font-bold tracking-wider transition-all shadow-xs cursor-pointer ${
                 isMicOn 
                   ? 'bg-cyan-950/80 border-cyan-500 text-cyan-400 font-extrabold' 
-                  : 'bg-zinc-900/80 border-zinc-800 text-zinc-400'
+                  : 'bg-zinc-900/85 border-zinc-800 text-zinc-400'
               }`}
             >
               {isMicOn ? <Mic className="w-3.5 h-3.5 text-cyan-400" /> : <MicOff className="w-3.5 h-3.5 text-zinc-400" />}
-              {isMicOn ? 'MIC ON' : 'MUTED'}
+              <span className="hidden sm:inline">{isMicOn ? 'MIC ON' : 'MUTED'}</span>
             </button>
 
             <button
+              type="button"
               onClick={handleGenerateEvaluationReport}
-              className="pointer-events-auto px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-600 text-zinc-950 font-black uppercase text-[9px] tracking-wider transition-all flex items-center gap-1 cursor-pointer shadow-sm hidden md:flex"
+              className="pointer-events-auto px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black uppercase text-[9px] tracking-wider transition-all flex items-center gap-1 cursor-pointer shadow-sm"
             >
               <ClipboardCheck className="w-3.5 h-3.5" />
-              Report
+              <span className="hidden sm:inline">Report</span>
             </button>
             
             <div className="relative pointer-events-auto">
               <button
+                type="button"
                 onClick={() => setIsSettingsOpen(!isSettingsOpen)}
-                className="px-3 py-1.5 rounded-lg bg-zinc-900/80 border border-zinc-800/80 hover:bg-zinc-800 transition-all flex items-center gap-1 text-[9px] uppercase font-bold tracking-wider text-zinc-300 shadow-xs cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 hover:bg-zinc-800 transition-all flex items-center gap-1 text-[9px] uppercase font-bold tracking-wider text-zinc-300 shadow-xs cursor-pointer"
               >
                 <Smartphone className="w-3.5 h-3.5" />
-                Settings
+                <span className="hidden sm:inline">Settings</span>
               </button>
               {isSettingsOpen && (
                 <div className="absolute right-0 top-full mt-2 w-64 bg-zinc-900/95 border border-zinc-800 rounded-xl shadow-2xl backdrop-blur-xl p-3 flex flex-col gap-3 text-left z-50">
@@ -2313,8 +2823,8 @@ export default function Interview() {
       {/* VR Response Console: Aptitude Options + Code Editor + Speech Pill + Direct Keyboard Input Bar */}
       {isVRActive && (
         <>
-          {isCameraOn && (
-            <div className="fixed bottom-24 right-4 z-20 rounded-xl overflow-hidden border border-cyan-500/40 shadow-2xl bg-zinc-950/90 w-28 h-20 pointer-events-none">
+          {isCameraOn && !isWebXRImmersed && (
+            <div className="fixed top-14 right-3 sm:top-16 sm:right-4 z-20 rounded-xl overflow-hidden border border-cyan-500/40 shadow-2xl bg-zinc-950/90 w-20 h-14 sm:w-28 sm:h-20 pointer-events-none">
               <video
                 ref={videoRef}
                 autoPlay
@@ -2322,20 +2832,43 @@ export default function Interview() {
                 muted
                 className="w-full h-full object-cover"
               />
+              <span className="absolute bottom-0.5 left-1 px-1 rounded bg-black/75 text-[8px] font-mono text-emerald-300">
+                {observerStatus.modelStatus === 'ready' ? `MP:${observerStatus.visibleFaceCount}` : observerStatus.modelStatus}
+              </span>
             </div>
           )}
 
           {showVrCodeModal && questions[currentQuestionIndex]?.requires_coding && (
-            <div className="fixed inset-x-4 bottom-24 md:left-1/2 md:-translate-x-1/2 md:w-[680px] z-30 bg-zinc-950/95 border border-cyan-500/40 rounded-2xl shadow-2xl p-3 backdrop-blur-xl">
-              <div className="flex items-center justify-between mb-2 text-xs text-cyan-300 font-mono font-bold">
+            <div className="fixed inset-x-3 bottom-16 sm:bottom-24 md:left-1/2 md:-translate-x-1/2 md:w-[680px] z-30 bg-zinc-950/95 border border-cyan-500/40 rounded-2xl shadow-2xl p-3 backdrop-blur-xl max-h-[65dvh] flex flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs text-cyan-300 font-mono font-bold">
                 <span>VR Code &amp; SQL Ground ({questions[currentQuestionIndex]?.coding_language || 'python'})</span>
-                <button
-                  type="button"
-                  onClick={() => setShowVrCodeModal(false)}
-                  className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] cursor-pointer"
-                >
-                  Close
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowVrCodeModal(false);
+                      exitVRMode();
+                      setIsVRActive(false);
+                      persistSessionProgress(
+                        questions[currentQuestionIndex]?.question_id || 'Q001',
+                        currentQuestionIndex + 1,
+                        answers,
+                        false
+                      );
+                    }}
+                    className="px-2 py-0.5 rounded bg-indigo-900/80 hover:bg-indigo-700 text-indigo-100 text-[10px] cursor-pointer flex items-center gap-1"
+                  >
+                    <Code className="w-3 h-3" />
+                    Full Coding View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowVrCodeModal(false)}
+                    className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
               <textarea
                 aria-label="VR Source Code Editor"
@@ -2344,9 +2877,9 @@ export default function Interview() {
                   const qId = questions[currentQuestionIndex]?.question_id;
                   if (qId) setCodeAnswers(prev => ({ ...prev, [qId]: e.target.value }));
                 }}
-                rows={8}
+                rows={6}
                 spellCheck={false}
-                className="w-full bg-[#1e1e1e] text-zinc-100 font-mono text-xs p-3 rounded-xl border border-zinc-800 outline-none focus:border-cyan-500 resize-none"
+                className="w-full flex-1 bg-[#1e1e1e] text-zinc-100 font-mono text-xs p-3 rounded-xl border border-zinc-800 outline-none focus:border-cyan-500 resize-none"
               />
               <div className="flex justify-end gap-2 mt-2">
                 <button
@@ -2367,7 +2900,7 @@ export default function Interview() {
             </div>
           )}
 
-          <div className="absolute bottom-4 inset-x-0 flex flex-col items-center gap-2 z-20 px-4 pointer-events-none">
+          <div className="absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] inset-x-0 flex flex-col items-center gap-1.5 z-20 px-2 sm:px-4 pointer-events-none">
             {Array.isArray(questions[currentQuestionIndex]?.aptitude_options) && questions[currentQuestionIndex].aptitude_options.length > 0 && (
               <div className="w-full max-w-xl grid grid-cols-2 gap-1.5 pointer-events-auto">
                 {questions[currentQuestionIndex].aptitude_options.map((opt: string, optIdx: number) => {
@@ -2600,25 +3133,38 @@ export default function Interview() {
                 </div>
               </div>
 
-              {/* Device Permissions Check & Visible Status */}
+              {/* Device Permissions, Live Audio RMS, MediaPipe Readiness & Browser Check */}
               <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200/80 space-y-3">
-                <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wider">
-                  System & Device Diagnostic
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wider">
+                    Pre-Interview System &amp; Monitoring Check
+                  </h3>
+                  <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                    <span className={`px-2 py-0.5 rounded border ${browserCaps.mediaDevices ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
+                      MediaDevices: {browserCaps.mediaDevices ? 'OK' : 'Missing'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded border ${browserCaps.webgl ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                      WebGL: {browserCaps.webgl ? 'OK' : 'Unavailable'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded border ${browserCaps.webxrImmersiveVR === 'supported' ? 'bg-cyan-50 text-cyan-800 border-cyan-200' : 'bg-gray-100 text-gray-600 border-gray-200'}`}>
+                      WebXR VR: {browserCaps.webxrImmersiveVR}
+                    </span>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Microphone Diagnostic */}
+                  {/* Microphone Diagnostic + Live RMS Meter */}
                   <div className="p-3 rounded-xl bg-white border border-gray-200/90 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
                           <Mic className="w-4 h-4" />
                         </div>
-                        <span className="text-xs font-bold text-gray-800">Microphone</span>
+                        <span className="text-xs font-bold text-gray-800">Microphone Audio</span>
                       </div>
                       {micPermissionStatus === 'granted' ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                          <Check className="w-3 h-3" /> Ready
+                          <Check className="w-3 h-3" /> {micInputDetected ? 'Audio Signal OK' : 'Stream Granted'}
                         </span>
                       ) : micPermissionStatus === 'checking' ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
@@ -2626,33 +3172,68 @@ export default function Interview() {
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                          Not Allowed
+                          Permission Denied
                         </span>
                       )}
                     </div>
 
-                    {micPermissionStatus !== 'granted' && (
-                      <button
-                        onClick={requestMicPermission}
-                        className="w-full py-1.5 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] transition-colors cursor-pointer"
-                      >
-                        Enable Microphone
-                      </button>
+                    {micPermissionStatus === 'granted' && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[10px] text-gray-500">
+                          <span>Live Input Level</span>
+                          <span className="font-mono">{micAudioLevel}%</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-blue-600 transition-all duration-100"
+                            style={{ width: `${Math.min(100, micAudioLevel)}%` }}
+                          />
+                        </div>
+                      </div>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={requestMicPermission}
+                      className="w-full py-1.5 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      {micPermissionStatus === 'granted' ? 'Retest Microphone' : 'Retry Microphone Permission'}
+                    </button>
                   </div>
 
-                  {/* Camera Diagnostic */}
+                  {/* Camera + MediaPipe Model + Live Face Check */}
                   <div className="p-3 rounded-xl bg-white border border-gray-200/90 flex flex-col justify-between gap-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1">
                       <div className="flex items-center gap-2">
                         <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
                           <Video className="w-4 h-4" />
                         </div>
-                        <span className="text-xs font-bold text-gray-800">Webcam</span>
+                        <div>
+                          <span className="text-xs font-bold text-gray-800 block">Camera &amp; MediaPipe</span>
+                          <span className="text-[10px] text-gray-500">
+                            Model: {observerStatus.modelStatus}
+                            {observerStatus.delegate ? ` (${observerStatus.delegate})` : ''}
+                          </span>
+                        </div>
                       </div>
-                      {cameraPermissionStatus === 'granted' ? (
+                      {monitoringMode === 'disabled' ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-700">
+                          Disabled
+                        </span>
+                      ) : cameraPermissionStatus === 'granted' && observerStatus.modelStatus === 'ready' && precheckFaceStatus === 'visible' ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                          <Check className="w-3 h-3" /> Connected
+                          <Check className="w-3 h-3" /> Face Verified
+                        </span>
+                      ) : cameraPermissionStatus === 'granted' ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                          {precheckFaceStatus === 'model_failed'
+                            ? 'Model Failed'
+                            : precheckFaceStatus === 'multiple_faces'
+                              ? 'Multiple Faces'
+                              : precheckFaceStatus === 'not_detected'
+                                ? 'No Face Visible'
+                                : 'Verifying Stream...'}
                         </span>
                       ) : cameraPermissionStatus === 'checking' ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
@@ -2660,20 +3241,13 @@ export default function Interview() {
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                          Disabled
+                          Unavailable
                         </span>
                       )}
                     </div>
 
-                    {cameraPermissionStatus !== 'granted' ? (
-                      <button
-                        onClick={requestCameraPermission}
-                        className="w-full py-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] transition-colors cursor-pointer"
-                      >
-                        Enable Camera
-                      </button>
-                    ) : (
-                      <div className="w-full h-16 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-200">
+                    {cameraPermissionStatus === 'granted' && monitoringMode === 'monitored' && (
+                      <div className="w-full h-16 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-200 relative">
                         <video
                           ref={previewVideoRef}
                           autoPlay
@@ -2681,8 +3255,20 @@ export default function Interview() {
                           muted
                           className="w-full h-full object-cover"
                         />
+                        <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-mono">
+                          Faces: {observerStatus.visibleFaceCount}
+                        </span>
                       </div>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={requestCameraPermission}
+                      className="w-full py-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      {cameraPermissionStatus === 'granted' ? 'Retry Camera / MediaPipe Check' : 'Enable & Retry Camera'}
+                    </button>
                   </div>
 
                   {/* Screen Sharing Diagnostic (getDisplayMedia) */}
@@ -2693,8 +3279,8 @@ export default function Interview() {
                           <Layers className="w-4 h-4" />
                         </div>
                         <div>
-                          <span className="text-xs font-bold text-gray-800 block">Screen Sharing (Anti-Cheating Proctoring)</span>
-                          <span className="text-[10px] text-gray-500">Shares screen via getDisplayMedia and logs start/stop &amp; interruption events</span>
+                          <span className="text-xs font-bold text-gray-800 block">Optional Screen Sharing (Track Telemetry)</span>
+                          <span className="text-[10px] text-gray-500">Shares screen via getDisplayMedia and records start/stop interruption timestamps</span>
                         </div>
                       </div>
                       {isScreenSharing ? (
@@ -2707,7 +3293,7 @@ export default function Interview() {
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
-                          Optional / Recommended
+                          Optional
                         </span>
                       )}
                     </div>
@@ -2722,12 +3308,26 @@ export default function Interview() {
                     )}
                   </div>
                 </div>
+
+                {/* Instructions & Privacy Disclosure */}
+                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 text-[11px] text-blue-900 space-y-1">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5 text-blue-700" />
+                    Environment Guidelines &amp; Local-Only Processing Notice
+                  </div>
+                  <p className="text-blue-900/85 leading-relaxed">
+                    Sit in a well-lit quiet space with your camera centered at eye level. All webcam frames run locally in your browser via MediaPipe FaceLandmarker—raw video images are never uploaded or saved. Only factual event counts and timestamps are stored with your authenticated session, and monitoring observations never automatically penalize your technical score.
+                  </p>
+                </div>
               </div>
 
-              {/* Start Interview Action */}
-              <div className="pt-2">
+              {/* Start Interview Actions (Monitored vs Explicitly Unmonitored Practice) */}
+              <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
                 <button
+                  type="button"
                   onClick={() => {
+                    stopMicProbe();
+                    setMonitoringMode('monitored');
                     setShowPreInterviewModal(false);
                     const firstQ = questions[currentQuestionIndex];
                     if (firstQ) {
@@ -2735,10 +3335,42 @@ export default function Interview() {
                       speakText(qText);
                     }
                   }}
-                  className="w-full py-4 px-6 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm uppercase tracking-wider shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  className="flex-1 py-4 px-5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm uppercase tracking-wider shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>{Object.keys(answers).length > 0 ? "Resume Interview Session" : "Start Placement Interview"}</span>
+                  <span>
+                    {Object.keys(answers).length > 0
+                      ? "Resume Interview Session"
+                      : "Start Placement Interview"}
+                  </span>
                   <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="start-unmonitored-btn"
+                  onClick={() => {
+                    stopMicProbe();
+                    behaviorObserverRef.current?.stopObserving();
+                    if (activeStreamRef.current) {
+                      activeStreamRef.current.getTracks().forEach(t => {
+                        t.onended = null;
+                        t.stop();
+                      });
+                      setActiveStream(null);
+                    }
+                    setIsCameraOn(false);
+                    setMonitoringMode('disabled');
+                    monitoringStartMsRef.current = null;
+                    monitoredDurationAccumRef.current = 0;
+                    setShowPreInterviewModal(false);
+                    const firstQ = questions[currentQuestionIndex];
+                    if (firstQ) {
+                      const qText = firstQ.question_text || firstQ.question;
+                      speakText(qText);
+                    }
+                  }}
+                  className="py-4 px-4 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-800 border border-gray-300 font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <span>Unmonitored Practice Mode</span>
                 </button>
               </div>
             </motion.div>
@@ -3006,64 +3638,106 @@ export default function Interview() {
                 </div>
               )}
 
-              {/* Camera, Screen-Share & Proctoring Telemetry Report */}
+              {/* Interview Monitoring Summary (Authentic Browser Telemetry, Separate from Assessment Scores) */}
               {gradeResult.proctoring_report && (
-                <div className="space-y-2.5 pt-3 border-t border-zinc-800">
-                  <div className="flex items-center justify-between">
+                <div data-testid="monitoring-summary-section" className="space-y-3 pt-3 border-t border-zinc-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] uppercase font-bold tracking-widest text-purple-400 font-mono">
-                      Camera, Screen-Share &amp; Anti-Cheating Telemetry Report
+                      Interview Monitoring Summary (Browser MediaPipe &amp; Session Telemetry)
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-purple-950/60 border border-purple-700 text-purple-200 font-mono text-[10px] font-bold">
-                      {gradeResult.proctoring_report.interpretation?.integrity_status || 'Clean Session'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-700 text-zinc-200 font-mono text-[10px] font-bold uppercase">
+                        Status: {gradeResult.proctoring_report.monitoring_status || 'unavailable'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-700 text-cyan-300 font-mono text-[10px] font-bold">
+                        Duration: {Math.round((gradeResult.proctoring_report.monitored_duration_ms || 0) / 1000)}s
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-purple-950/60 border border-purple-700 text-purple-200 font-mono text-[10px] font-bold">
+                        {gradeResult.proctoring_report.interpretation?.integrity_status || 'Monitoring Data Unavailable'}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
-                    {/* Column 1: Factual Observed Events */}
-                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1.5">
-                      <span className="text-[9px] font-mono uppercase font-bold text-cyan-400 block">
-                        1. Actual Observed Telemetry Events (Factual)
-                      </span>
-                      <div className="grid grid-cols-2 gap-1 text-zinc-300 font-mono text-[10px]">
-                        <span>Camera Status:</span>
-                        <span className="text-white font-bold">{gradeResult.proctoring_report.observed_events?.camera_permission}</span>
-                        <span>Screen Share:</span>
-                        <span className="text-white font-bold">{gradeResult.proctoring_report.observed_events?.screen_share_permission}</span>
-                        <span>Face Present Checks:</span>
-                        <span className="text-emerald-400 font-bold">{gradeResult.proctoring_report.observed_events?.face_present_checks ?? 0}</span>
-                        <span>Face Missing Events:</span>
-                        <span className="text-amber-400 font-bold">
-                          {gradeResult.proctoring_report.observed_events?.face_missing_count ?? 0} ({Math.round((gradeResult.proctoring_report.observed_events?.face_missing_duration_ms || 0) / 1000)}s)
+                  {gradeResult.proctoring_report.monitoring_status === 'unavailable' &&
+                    (!gradeResult.proctoring_report.observed_events?.event_timeline ||
+                      gradeResult.proctoring_report.observed_events.event_timeline.length === 0) ? (
+                    <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-700/60 text-amber-200 text-xs">
+                      Monitoring data unavailable — {gradeResult.proctoring_report.monitoring_unavailable_reason || 'No camera or MediaPipe telemetry events were recorded for this session.'}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                      {/* Column 1: Observed Counts & Interruptions */}
+                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1.5">
+                        <span className="text-[9px] font-mono uppercase font-bold text-cyan-400 block">
+                          1. Observed Hardware &amp; Face Visibility Events
                         </span>
-                        <span>Multiple Faces:</span>
-                        <span className="text-rose-400 font-bold">{gradeResult.proctoring_report.observed_events?.multiple_faces_count ?? 0}</span>
-                        <span>Head/Gaze Shifts:</span>
-                        <span className="text-zinc-200 font-bold">{gradeResult.proctoring_report.observed_events?.head_movement_count ?? 0}</span>
-                        <span>Tab Switches:</span>
-                        <span className="text-amber-400 font-bold">
-                          {gradeResult.proctoring_report.observed_events?.tab_switch_count ?? 0} ({Math.round((gradeResult.proctoring_report.observed_events?.tab_hidden_duration_ms || 0) / 1000)}s)
+                        <div className="grid grid-cols-2 gap-1 text-zinc-300 font-mono text-[10px]">
+                          <span>Camera / Mic Permission:</span>
+                          <span className="text-white font-bold">
+                            {gradeResult.proctoring_report.observed_events?.camera_permission} / {gradeResult.proctoring_report.observed_events?.microphone_permission || 'unknown'}
+                          </span>
+                          <span>Face Visibility Checks:</span>
+                          <span className="text-emerald-400 font-bold">{gradeResult.proctoring_report.observed_events?.face_present_checks ?? 0}</span>
+                          <span>Face Absence Intervals:</span>
+                          <span className="text-amber-400 font-bold">
+                            {gradeResult.proctoring_report.observed_events?.face_missing_count ?? 0} ({Math.round((gradeResult.proctoring_report.observed_events?.face_missing_duration_ms || 0) / 1000)}s)
+                          </span>
+                          <span>Multiple Faces Events:</span>
+                          <span className="text-rose-400 font-bold">{gradeResult.proctoring_report.observed_events?.multiple_faces_count ?? 0}</span>
+                          <span>Sustained Head Orientation:</span>
+                          <span className="text-zinc-200 font-bold">
+                            {gradeResult.proctoring_report.observed_events?.head_movement_count ?? 0} (L:{gradeResult.proctoring_report.observed_events?.head_orientation_counts?.left ?? 0} R:{gradeResult.proctoring_report.observed_events?.head_orientation_counts?.right ?? 0} D:{gradeResult.proctoring_report.observed_events?.head_orientation_counts?.down ?? 0})
+                          </span>
+                          <span>Tab Visibility Changes:</span>
+                          <span className="text-amber-400 font-bold">
+                            {gradeResult.proctoring_report.observed_events?.tab_switch_count ?? 0} ({Math.round((gradeResult.proctoring_report.observed_events?.tab_hidden_duration_ms || 0) / 1000)}s)
+                          </span>
+                          <span>Camera / Mic Interruptions:</span>
+                          <span className="text-zinc-200 font-bold">
+                            {gradeResult.proctoring_report.observed_events?.camera_disconnect_count ?? 0} cam / {gradeResult.proctoring_report.observed_events?.mic_interruptions ?? 0} mic
+                          </span>
+                          <span>Inference Errors (Separate):</span>
+                          <span className="text-zinc-400 font-bold">{gradeResult.proctoring_report.observed_events?.inference_error_count ?? 0}</span>
+                        </div>
+                      </div>
+
+                      {/* Column 2: Summary, Limitations & Practice Notes */}
+                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2">
+                        <span className="text-[9px] font-mono uppercase font-bold text-amber-400 block">
+                          2. Monitoring Context, Limitations &amp; Notes
                         </span>
-                        <span>Interruptions:</span>
-                        <span className="text-zinc-200 font-bold">{gradeResult.proctoring_report.observed_events?.total_interruptions ?? 0}</span>
+                        <p className="text-zinc-200 text-[11px] leading-relaxed">
+                          {gradeResult.proctoring_report.interpretation?.practice_feedback_summary || gradeResult.proctoring_report.interpretation?.summary}
+                        </p>
+                        {Array.isArray(gradeResult.proctoring_report.interpretation?.limitations) && (
+                          <ul className="space-y-1 text-[10px] text-zinc-400 list-disc pl-4">
+                            {gradeResult.proctoring_report.interpretation.limitations.map((lim: string, i: number) => (
+                              <li key={i}>{lim}</li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                     </div>
+                  )}
 
-                    {/* Column 2: Separate Assessment Interpretation */}
+                  {/* Timestamped Monitoring Event History */}
+                  {Array.isArray(gradeResult.proctoring_report.observed_events?.event_timeline) &&
+                    gradeResult.proctoring_report.observed_events.event_timeline.length > 0 && (
                     <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1.5">
-                      <span className="text-[9px] font-mono uppercase font-bold text-amber-400 block">
-                        2. Proctoring Interpretation (Separated from Raw Events)
+                      <span className="text-[9px] font-mono uppercase font-bold text-zinc-400 block">
+                        Timestamped Monitoring Event History ({gradeResult.proctoring_report.observed_events.event_timeline.length})
                       </span>
-                      <p className="text-zinc-300 text-[11px] leading-relaxed">
-                        {gradeResult.proctoring_report.interpretation?.summary}
-                      </p>
-                      <p className="text-zinc-400 text-[10px] leading-relaxed">
-                        • {gradeResult.proctoring_report.interpretation?.head_movement_note}
-                      </p>
-                      <p className="text-zinc-400 text-[10px] leading-relaxed">
-                        • {gradeResult.proctoring_report.interpretation?.phone_detection_note}
-                      </p>
+                      <div className="max-h-28 overflow-y-auto space-y-1 font-mono text-[10px]">
+                        {gradeResult.proctoring_report.observed_events.event_timeline.map((ev: any, idx: number) => (
+                          <div key={idx} className="flex items-start justify-between gap-2 text-zinc-300 border-b border-zinc-900 pb-0.5">
+                            <span className="text-cyan-400 shrink-0">{ev.iso_time ? ev.iso_time.slice(11, 19) : ev.timestamp}</span>
+                            <span className="font-bold text-white shrink-0">{ev.event_type}</span>
+                            <span className="text-zinc-400 truncate flex-1 text-right">{ev.details}</span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
 
@@ -3169,10 +3843,91 @@ export default function Interview() {
           ROUNDS={ROUNDS}
           currentRoundIndex={currentRoundIndex}
           getExpectedPointsString={getExpectedPointsString}
+          isMicOn={isMicOn}
+          isSpeaking={isSpeaking}
+          isEvaluatingAnswer={isEvaluatingAnswer}
+          selectedOption={inputText}
+          hasDraftAnswer={Boolean(
+            inputText.trim() ||
+            (liveFinalTranscript + ' ' + liveInterimTranscript).trim() ||
+            ((questions[currentQuestionIndex]?.question_id && codeAnswers[questions[currentQuestionIndex]?.question_id])
+              ? codeAnswers[questions[currentQuestionIndex]?.question_id].replace(/\/\/\s*Write your code here\.*/gi, '').trim().length > 0
+              : false)
+          )}
+          vrPresentationMode={vrPresentationMode}
+          isWebXRImmersed={isWebXRImmersed}
+          monitoringStatusLabel={
+            monitoringMode === 'disabled'
+              ? 'Unmonitored Practice'
+              : isWebXRImmersed
+                ? 'VR Occlusion Active (Mic Active)'
+                : (isCameraOn && observerStatus.modelStatus === 'ready')
+                  ? 'MediaPipe Active'
+                  : 'Camera Unavailable'
+          }
+          onRepeatQuestion={() => {
+            const activeQ = questions[currentQuestionIndex];
+            if (activeQ) speakText(activeQ.question_text || activeQ.question);
+          }}
+          onToggleVoiceAnswer={toggleListen}
+          onSubmitAnswer={() => {
+            const qId = questions[currentQuestionIndex]?.question_id;
+            const rawCode = (qId && codeAnswers[qId]) ? codeAnswers[qId].replace(/\/\/\s*Write your code here\.*/gi, '').trim() : '';
+            const payloadText = (liveFinalTranscript + ' ' + liveInterimTranscript).trim() || inputText.trim() || (rawCode ? `[Code Submission]\n${rawCode}` : '');
+            if (payloadText) {
+              handleUserMessage(payloadText);
+            }
+          }}
+          onNextQuestion={() => advanceToNextQuestion(answers)}
+          onSelectAptitudeOption={(optIdx: number) => {
+            const opts = questions[currentQuestionIndex]?.aptitude_options;
+            if (Array.isArray(opts) && opts[optIdx]) {
+              const letter = ['A', 'B', 'C', 'D'][optIdx] || String(optIdx + 1);
+              const val = `Option ${letter}: ${opts[optIdx]}`;
+              setInputText(val);
+              setLiveFinalTranscript(val);
+            }
+          }}
+          onFinishInterview={handleGenerateEvaluationReport}
+          onExitVRView={() => {
+            exitVRMode();
+            setIsVRActive(false);
+            persistSessionProgress(
+              questions[currentQuestionIndex]?.question_id || 'Q001',
+              currentQuestionIndex + 1,
+              answers,
+              false
+            );
+          }}
+          onOpenCodingEditor={() => {
+            if (isWebXRImmersed) {
+              exitVRMode();
+              setIsVRActive(false);
+            } else {
+              setShowVrCodeModal(true);
+            }
+          }}
+          onWebXRStateChange={(immersed: boolean) => {
+            setIsWebXRImmersed(immersed);
+            if (immersed) {
+              vrHeadsetUsedRef.current = true;
+              behaviorObserverRef.current?.setPausedForVR(true);
+              setBehaviorLogs(prev => [
+                ...prev,
+                { timestamp: Date.now(), marker: 'VR_IMMERSION_STARTED', confidence: 1.0, details: 'Entered genuine WebXR immersive headset session' }
+              ]);
+            } else {
+              behaviorObserverRef.current?.setPausedForVR(false);
+              setBehaviorLogs(prev => [
+                ...prev,
+                { timestamp: Date.now(), marker: 'VR_IMMERSION_ENDED', confidence: 1.0, details: 'Exited WebXR immersive headset session' }
+              ]);
+            }
+          }}
         />
 
       ) : (
-        <div className="absolute inset-0 bg-[#f8fafc] flex flex-col z-20 pointer-events-auto overflow-y-auto">
+        <div className="min-h-screen w-full bg-[#f8fafc] flex flex-col z-20 pointer-events-auto overflow-y-auto">
           {/* 1. Dynamic Header matching reference image */}
           <InterviewHeader
             company={targetCompany}
@@ -3183,6 +3938,15 @@ export default function Interview() {
             timeLeft={timeLeft}
             isLiveConnected={geminiLiveClient?.isConnected() ?? false}
             onEndInterview={handleEndInterview}
+            onSwitchToVR={() => {
+              setIsVRActive(true);
+              persistSessionProgress(
+                questions[currentQuestionIndex]?.question_id || 'Q001',
+                currentQuestionIndex + 1,
+                answers,
+                false
+              );
+            }}
           />
 
           {/* 2. Main 3-Column Responsive Grid matching reference image visual hierarchy */}

@@ -2,7 +2,7 @@ import React, { memo, useEffect, useRef, useState, useMemo } from 'react';
 
 interface VRSceneProps {
   cameraZ?: number;
-  cameraRigPos?: string;
+  cameraRigPos?: any;
   avatarState?: 'idle' | 'speaking' | 'listening' | 'thinking' | 'concerned' | 'error';
   targetCompany?: string;
   targetRole?: string;
@@ -10,6 +10,24 @@ interface VRSceneProps {
   currentQuestionIndex?: number;
   selectedInterviewer?: any;
   daylight?: any;
+  isMicOn?: boolean;
+  isSpeaking?: boolean;
+  isEvaluatingAnswer?: boolean;
+  selectedOption?: string;
+  hasDraftAnswer?: boolean;
+  vrPresentationMode?: 'desktop_3d' | 'mobile_landscape_3d' | 'webxr_immersive';
+  isWebXRImmersed?: boolean;
+  monitoringStatusLabel?: string;
+  onRepeatQuestion?: () => void;
+  onToggleVoiceAnswer?: () => void;
+  onSubmitAnswer?: () => void;
+  onNextQuestion?: () => void;
+  onSelectAptitudeOption?: (index: number) => void;
+  onFinishInterview?: () => void;
+  onExitVRView?: () => void;
+  onOpenCodingEditor?: () => void;
+  onWebXRSupportChange?: (supported: boolean) => void;
+  onWebXRStateChange?: (immersed: boolean) => void;
   enterVRMode?: () => void;
   enterARMode?: () => void;
   [key: string]: any;
@@ -20,9 +38,52 @@ export const VRScene = memo(({
   avatarState = 'idle',
   questions = [],
   currentQuestionIndex = 0,
+  isMicOn = false,
+  isSpeaking = false,
+  isEvaluatingAnswer = false,
+  selectedOption = '',
+  hasDraftAnswer = false,
+  vrPresentationMode = 'desktop_3d',
+  isWebXRImmersed = false,
+  monitoringStatusLabel = 'Monitoring',
+  onRepeatQuestion,
+  onToggleVoiceAnswer,
+  onSubmitAnswer,
+  onNextQuestion,
+  onSelectAptitudeOption,
+  onFinishInterview,
+  onExitVRView,
+  onOpenCodingEditor,
+  onWebXRSupportChange,
+  onWebXRStateChange,
 }: VRSceneProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [isSceneMounted, setIsSceneMounted] = useState(false);
+
+  const callbacksRef = useRef({
+    onRepeatQuestion,
+    onToggleVoiceAnswer,
+    onSubmitAnswer,
+    onNextQuestion,
+    onSelectAptitudeOption,
+    onFinishInterview,
+    onExitVRView,
+    onOpenCodingEditor,
+    onWebXRSupportChange,
+    onWebXRStateChange
+  });
+  callbacksRef.current = {
+    onRepeatQuestion,
+    onToggleVoiceAnswer,
+    onSubmitAnswer,
+    onNextQuestion,
+    onSelectAptitudeOption,
+    onFinishInterview,
+    onExitVRView,
+    onOpenCodingEditor,
+    onWebXRSupportChange,
+    onWebXRStateChange
+  };
 
   // Derive active question data dynamically
   const activeQuestion = questions && questions[currentQuestionIndex];
@@ -91,6 +152,87 @@ export const VRScene = memo(({
     avatarEl.setAttribute('position', '0 1.39 0.02');
   }, [avatarState]);
 
+  // Resize & WebXR event synchronization (preserves aspect ratio on mobile rotation & tracks real XR session state)
+  useEffect(() => {
+    if (!isSceneMounted) return;
+    const sceneEl = containerRef.current?.querySelector('a-scene') as any;
+
+    const handleSceneResize = () => {
+      try {
+        if (sceneEl && typeof sceneEl.resize === 'function') {
+          sceneEl.resize();
+        }
+        const cam = sceneEl?.camera;
+        const container = containerRef.current;
+        if (cam && container && container.clientWidth > 0 && container.clientHeight > 0) {
+          cam.aspect = container.clientWidth / container.clientHeight;
+          cam.updateProjectionMatrix?.();
+        }
+      } catch {}
+    };
+
+    const handleEnterVR = () => {
+      callbacksRef.current.onWebXRStateChange?.(true);
+      handleSceneResize();
+    };
+    const handleExitVR = () => {
+      callbacksRef.current.onWebXRStateChange?.(false);
+      handleSceneResize();
+    };
+
+    window.addEventListener('resize', handleSceneResize);
+    window.addEventListener('orientationchange', handleSceneResize);
+    if (sceneEl) {
+      sceneEl.addEventListener('enter-vr', handleEnterVR);
+      sceneEl.addEventListener('exit-vr', handleExitVR);
+      sceneEl.addEventListener('loaded', handleSceneResize);
+    }
+
+    const timer = window.setTimeout(handleSceneResize, 250);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', handleSceneResize);
+      window.removeEventListener('orientationchange', handleSceneResize);
+      if (sceneEl) {
+        sceneEl.removeEventListener('enter-vr', handleEnterVR);
+        sceneEl.removeEventListener('exit-vr', handleExitVR);
+        sceneEl.removeEventListener('loaded', handleSceneResize);
+      }
+    };
+  }, [isSceneMounted, vrPresentationMode, isWebXRImmersed]);
+
+  // Bind in-world A-Frame raycast/gaze/controller click actions deterministically to Interview callbacks
+  useEffect(() => {
+    if (!isSceneMounted || !containerRef.current) return;
+    const root = containerRef.current;
+
+    const handleInWorldClick = (ev: Event) => {
+      const el = ev.currentTarget as HTMLElement | null;
+      const action = el?.getAttribute('data-vr-action');
+      if (!action) return;
+      ev.stopPropagation?.();
+
+      const cbs = callbacksRef.current;
+      if (action === 'repeat') cbs.onRepeatQuestion?.();
+      else if (action === 'toggle-mic') cbs.onToggleVoiceAnswer?.();
+      else if (action === 'submit') cbs.onSubmitAnswer?.();
+      else if (action === 'next') cbs.onNextQuestion?.();
+      else if (action === 'finish') cbs.onFinishInterview?.();
+      else if (action === 'exit-vr') cbs.onExitVRView?.();
+      else if (action === 'switch-coding') cbs.onOpenCodingEditor?.();
+      else if (action.startsWith('aptitude-')) {
+        const idx = parseInt(action.replace('aptitude-', ''), 10);
+        if (!Number.isNaN(idx)) cbs.onSelectAptitudeOption?.(idx);
+      }
+    };
+
+    const interactiveNodes = Array.from(root.querySelectorAll('.vr-interactive')) as Element[];
+    interactiveNodes.forEach(node => node.addEventListener('click', handleInWorldClick));
+    return () => {
+      interactiveNodes.forEach(node => node.removeEventListener('click', handleInWorldClick));
+    };
+  }, [isSceneMounted, currentQuestionIndex, questions?.length]);
+
   // Mount 3D Scene once and clean up WebGL on unmount to prevent leaks
   useEffect(() => {
     setIsSceneMounted(true);
@@ -124,10 +266,17 @@ export const VRScene = memo(({
       {isSceneMounted && (
         <a-scene
           embedded
-          vr-mode-ui="enabled: true"
+          vr-mode-ui="enabled: false"
+          webxr="optionalFeatures: local-floor, bounded-floor, hand-tracking"
           renderer="antialias: true; colorManagement: true; physicallyCorrectLights: false; alpha: false"
           class="absolute inset-0 w-full h-full z-0"
         >
+          {/* Mouse & Touch Raycaster for Desktop & Mobile 3D interaction with .vr-interactive entities */}
+          <a-entity
+            id="vr-pointer-raycaster"
+            cursor="rayOrigin: mouse; fuse: false"
+            raycaster="objects: .vr-interactive; far: 12"
+          ></a-entity>
           {/* ASSET MANAGEMENT SYSTEM */}
           <a-assets timeout="10000">
             <img id="img-skyline" src="/assets/city_skyline.jpg" crossOrigin="anonymous" />
@@ -152,16 +301,19 @@ export const VRScene = memo(({
               wasd-controls="enabled: false"
             >
               <a-cursor 
+                id="vr-gaze-cursor"
                 color="#38bdf8" 
-                scale="0.35 0.35 0.35" 
-                opacity="0.45" 
-                fuse="false"
+                scale="0.45 0.45 0.45" 
+                opacity="0.7" 
+                fuse="true"
+                fuse-timeout="1200"
+                raycaster="objects: .vr-interactive; far: 12"
               ></a-cursor>
             </a-camera>
 
             {/* WebXR Headset Controller Support */}
-            <a-entity laser-controls="hand: right"></a-entity>
-            <a-entity laser-controls="hand: left"></a-entity>
+            <a-entity laser-controls="hand: right" raycaster="objects: .vr-interactive; far: 12" line="color: #38bdf8; opacity: 0.8"></a-entity>
+            <a-entity laser-controls="hand: left" raycaster="objects: .vr-interactive; far: 12" line="color: #38bdf8; opacity: 0.8"></a-entity>
           </a-entity>
 
           {/* CANDIDATE SEATED CHAIR BASE (Visible when candidate looks downward) */}
@@ -541,6 +693,160 @@ export const VRScene = memo(({
             ></a-text>
           </a-entity>
 
+          {/* IN-WORLD 3D APTITUDE OPTIONS PANEL (Rendered inside WebXR / 3D space when MCQ active) */}
+          {Array.isArray(activeQuestion?.aptitude_options) && activeQuestion.aptitude_options.length > 0 && (
+            <a-entity id="vr-aptitude-panel" position="0 1.72 -1.60" rotation="4 0 0">
+              {activeQuestion.aptitude_options.slice(0, 4).map((opt: string, optIdx: number) => {
+                const letter = ['A', 'B', 'C', 'D'][optIdx] || String(optIdx + 1);
+                const val = `Option ${letter}: ${opt}`;
+                const isSel = selectedOption === val;
+                const col = optIdx % 2 === 0 ? -0.58 : 0.58;
+                const row = optIdx < 2 ? 0.14 : -0.14;
+                const truncated = opt.length > 36 ? `${opt.slice(0, 34)}..` : opt;
+                return (
+                  <a-plane
+                    key={`vr-opt-${optIdx}`}
+                    id={`vr-opt-${optIdx}`}
+                    class="vr-interactive"
+                    data-vr-action={`aptitude-${optIdx}`}
+                    position={`${col} ${row} 0`}
+                    width="1.08"
+                    height="0.22"
+                    color={isSel ? '#0284c7' : '#0f172a'}
+                    material={`shader: flat; opacity: ${isSel ? 0.96 : 0.88}; transparent: true`}
+                  >
+                    <a-text
+                      value={`${letter}. ${truncated}`}
+                      position="0 0 0.01"
+                      align="center"
+                      color={isSel ? '#ffffff' : '#e2e8f0'}
+                      scale="0.22 0.22 0.22"
+                      width="4.4"
+                      wrap-count="34"
+                      font="kelsonsans"
+                    ></a-text>
+                  </a-plane>
+                );
+              })}
+            </a-entity>
+          )}
+
+          {/* IN-WORLD 3D INTERACTIVE INTERVIEW CONSOLE (Floats cleanly above the conference tabletop at y=0.74) */}
+          <a-entity id="vr-inworld-controls" position="0 0.98 -0.88" rotation="-18 0 0" scale="0.72 0.72 0.72">
+            <a-plane
+              width="2.18"
+              height="0.54"
+              color="#09090b"
+              material="shader: flat; opacity: 0.94; transparent: true"
+            ></a-plane>
+            <a-plane position="0 0.27 0.004" width="2.18" height="0.014" color="#38bdf8" material="shader: flat"></a-plane>
+
+            <a-text
+              value={`VR CONSOLE | ${monitoringStatusLabel.toUpperCase()} | ${isMicOn ? 'MIC LIVE' : 'MIC MUTED'}`}
+              position="0 0.20 0.012"
+              align="center"
+              color="#94a3b8"
+              scale="0.20 0.20 0.20"
+              width="8.5"
+              font="kelsonsans"
+            ></a-text>
+
+            {/* Row 1 Controls: Start/Repeat, Voice Toggle, Submit, Next */}
+            <a-plane
+              id="vr-btn-repeat"
+              class="vr-interactive"
+              data-vr-action="repeat"
+              position="-0.74 0.04 0.015"
+              width="0.46"
+              height="0.14"
+              color="#1e293b"
+              material="shader: flat"
+            >
+              <a-text value="START / REPEAT" position="0 0 0.01" align="center" color="#f8fafc" scale="0.20 0.20 0.20" width="2.1" font="kelsonsans"></a-text>
+            </a-plane>
+
+            <a-plane
+              id="vr-btn-mic"
+              class="vr-interactive"
+              data-vr-action="toggle-mic"
+              position="-0.25 0.04 0.015"
+              width="0.46"
+              height="0.14"
+              color={isMicOn ? '#059669' : '#0f172a'}
+              material="shader: flat"
+            >
+              <a-text value={isMicOn ? 'STOP VOICE' : 'START VOICE'} position="0 0 0.01" align="center" color="#ffffff" scale="0.20 0.20 0.20" width="2.1" font="kelsonsans"></a-text>
+            </a-plane>
+
+            <a-plane
+              id="vr-btn-submit"
+              class="vr-interactive"
+              data-vr-action="submit"
+              position="0.25 0.04 0.015"
+              width="0.46"
+              height="0.14"
+              color={hasDraftAnswer && !isEvaluatingAnswer ? '#0284c7' : '#334155'}
+              material="shader: flat"
+            >
+              <a-text value={isEvaluatingAnswer ? 'SAVING...' : 'SUBMIT ANSWER'} position="0 0 0.01" align="center" color="#ffffff" scale="0.20 0.20 0.20" width="2.1" font="kelsonsans"></a-text>
+            </a-plane>
+
+            <a-plane
+              id="vr-btn-next"
+              class="vr-interactive"
+              data-vr-action="next"
+              position="0.74 0.04 0.015"
+              width="0.46"
+              height="0.14"
+              color="#1e293b"
+              material="shader: flat"
+            >
+              <a-text value="NEXT QUESTION" position="0 0 0.01" align="center" color="#38bdf8" scale="0.20 0.20 0.20" width="2.1" font="kelsonsans"></a-text>
+            </a-plane>
+
+            {/* Row 2 Controls: Coding Switch (when coding required), Finish Interview, Exit VR */}
+            {activeQuestion?.requires_coding && (
+              <a-plane
+                id="vr-btn-code"
+                class="vr-interactive"
+                data-vr-action="switch-coding"
+                position="-0.62 -0.14 0.015"
+                width="0.62"
+                height="0.13"
+                color="#312e81"
+                material="shader: flat"
+              >
+                <a-text value="OPEN CODE EDITOR" position="0 0 0.01" align="center" color="#c7d2fe" scale="0.19 0.19 0.19" width="2.9" font="kelsonsans"></a-text>
+              </a-plane>
+            )}
+
+            <a-plane
+              id="vr-btn-finish"
+              class="vr-interactive"
+              data-vr-action="finish"
+              position={activeQuestion?.requires_coding ? "0.02 -0.14 0.015" : "-0.34 -0.14 0.015"}
+              width="0.58"
+              height="0.13"
+              color="#0f766e"
+              material="shader: flat"
+            >
+              <a-text value="FINISH & REPORT" position="0 0 0.01" align="center" color="#f0fdfa" scale="0.19 0.19 0.19" width="2.8" font="kelsonsans"></a-text>
+            </a-plane>
+
+            <a-plane
+              id="vr-btn-exit"
+              class="vr-interactive"
+              data-vr-action="exit-vr"
+              position={activeQuestion?.requires_coding ? "0.66 -0.14 0.015" : "0.34 -0.14 0.015"}
+              width="0.58"
+              height="0.13"
+              color="#7f1d1d"
+              material="shader: flat"
+            >
+              <a-text value="EXIT VR ROOM" position="0 0 0.01" align="center" color="#fee2e2" scale="0.19 0.19 0.19" width="2.8" font="kelsonsans"></a-text>
+            </a-plane>
+          </a-entity>
+
         </a-scene>
       )}
     </div>
@@ -550,6 +856,14 @@ export const VRScene = memo(({
     prev.cameraZ === next.cameraZ &&
     prev.avatarState === next.avatarState &&
     prev.currentQuestionIndex === next.currentQuestionIndex &&
-    prev.questions?.length === next.questions?.length
+    prev.questions?.length === next.questions?.length &&
+    prev.isMicOn === next.isMicOn &&
+    prev.isSpeaking === next.isSpeaking &&
+    prev.isEvaluatingAnswer === next.isEvaluatingAnswer &&
+    prev.selectedOption === next.selectedOption &&
+    prev.hasDraftAnswer === next.hasDraftAnswer &&
+    prev.vrPresentationMode === next.vrPresentationMode &&
+    prev.isWebXRImmersed === next.isWebXRImmersed &&
+    prev.monitoringStatusLabel === next.monitoringStatusLabel
   );
 });

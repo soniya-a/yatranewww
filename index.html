@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
     <title>Newyatra AI</title>
     <script>
       // Early Sandbox Error Shield: Suppress cross-origin "Script error." and 3D issues
@@ -54,12 +54,27 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/aframe/1.4.2/aframe.min.js" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.4.0/dist/aframe-extras.min.js" crossorigin="anonymous"></script>
     <style>
+      a-assets {
+        display: none;
+      }
       /* WebXR Transparent Overlay for AR Mode (W3C standard pseudo-class) */
       :xr-overlay {
         background: transparent !important;
       }
       :xr-overlay > div {
         background: transparent !important;
+      }
+      html, body {
+        overscroll-behavior: none;
+      }
+      .vr-safe-viewport {
+        width: 100dvw;
+        height: 100dvh;
+        padding-top: env(safe-area-inset-top);
+        padding-right: env(safe-area-inset-right);
+        padding-bottom: env(safe-area-inset-bottom);
+        padding-left: env(safe-area-inset-left);
+        overflow-x: hidden;
       }
     </style>
   </head>
