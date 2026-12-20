@@ -283,14 +283,34 @@ export async function dbSaveCareerRoadmap(userId: string, roadmap: any): Promise
 export async function dbGetLatestCareerRoadmap(userId: string, company?: string, role?: string): Promise<any | null> {
   if (!(await ensureAppTables())) return null;
   try {
-    if (company && role) {
+    const cleanCompany = company?.trim();
+    const cleanRole = role?.trim();
+    if (cleanCompany && cleanRole) {
       const exact = await queryLocalPostgres<{ payload: any }>(
         `SELECT payload FROM public.yatra_career_roadmaps
          WHERE user_id = $1 AND LOWER(company) = LOWER($2) AND LOWER(role) = LOWER($3)
          ORDER BY generated_at DESC LIMIT 1;`,
-        [userId, company, role]
+        [userId, cleanCompany, cleanRole]
       );
-      if (exact.rows[0]?.payload) return exact.rows[0].payload;
+      return exact.rows[0]?.payload || null;
+    }
+    if (cleanRole) {
+      const byRole = await queryLocalPostgres<{ payload: any }>(
+        `SELECT payload FROM public.yatra_career_roadmaps
+         WHERE user_id = $1 AND LOWER(role) = LOWER($2)
+         ORDER BY generated_at DESC LIMIT 1;`,
+        [userId, cleanRole]
+      );
+      return byRole.rows[0]?.payload || null;
+    }
+    if (cleanCompany) {
+      const byCompany = await queryLocalPostgres<{ payload: any }>(
+        `SELECT payload FROM public.yatra_career_roadmaps
+         WHERE user_id = $1 AND LOWER(company) = LOWER($2)
+         ORDER BY generated_at DESC LIMIT 1;`,
+        [userId, cleanCompany]
+      );
+      return byCompany.rows[0]?.payload || null;
     }
     const res = await queryLocalPostgres<{ payload: any }>(
       `SELECT payload FROM public.yatra_career_roadmaps
