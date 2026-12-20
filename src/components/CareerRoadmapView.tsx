@@ -110,9 +110,10 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
     }
     setRoadmap(loadedCached);
 
-    // 2. Fetch latest from backend/database
+    // 2. Fetch latest from backend/database scoped to current company + role
     try {
-      const res = await fetch("/api/roadmap/latest", {
+      const qs = new URLSearchParams({ company: targetCompany, role: targetRole }).toString();
+      const res = await fetch(`/api/roadmap/latest?${qs}`, {
         headers: { "Authorization": `Bearer ${token}` }
       });
       if (res.ok) {

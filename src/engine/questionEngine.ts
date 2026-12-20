@@ -1637,6 +1637,18 @@ function getDomainPracticePool(
         round: "Coding / Technical",
         what_we_look_for: "Cohort stratification, confounding variable analysis, population weighting, clear visual explanations for non-technical leaders.",
         hint: "Can an aggregate conversion rate rise while every underlying user segment falls?"
+      },
+      {
+        text: `Design a data quality monitoring checklist for a weekly revenue and inventory pipeline at ${company}. How do you detect schema drift, sudden NULL spikes, duplicate orders, and broken ETL joins before executive dashboards refresh?`,
+        round: "Project & Resume Deep Dive",
+        what_we_look_for: "Row-count & freshness assertions, primary-key uniqueness checks, distribution thresholds, alerting ownership and reconciliation runbooks.",
+        hint: "How would you catch a silent timezone shift that moves late-night orders into the wrong reporting day?"
+      },
+      {
+        text: `How would you build an RFM (Recency, Frequency, Monetary) customer segmentation and baseline demand forecast for ${company}, and how do you measure forecast error (MAPE vs. WAPE vs. RMSE) on seasonal SKUs?`,
+        round: "Project & Resume Deep Dive",
+        what_we_look_for: "Quantile/tier scoring, actionability per segment, handling zero-demand days (WAPE over MAPE), rolling cross-validation.",
+        hint: "Why can MAPE explode or mislead for low-volume SKUs with occasional zero-sale weeks?"
       }
     ];
   }
@@ -2017,7 +2029,15 @@ async function generateRoundQuestionSlice(params: {
   }
 
   const rawCuratedBank = getCuratedQuestionsForRound(targetRound);
-  const curatedBank = [...rawCuratedBank].sort((a, b) => {
+  const filteredCuratedBank = rawCuratedBank.filter(cq => {
+    if (!cq.domain) return true;
+    if (cq.domain === primaryDomain) return true;
+    if (primaryDomain === 'aiml' && cq.domain === 'software') return true;
+    // Exclude software-only topics from non-software engineering and data analyst tracks
+    if (cq.domain === 'software' && primaryDomain !== 'software' && primaryDomain !== 'aiml') return false;
+    return true;
+  });
+  const curatedBank = [...filteredCuratedBank].sort((a, b) => {
     const aScore = a.domain === primaryDomain ? 2 : (!a.domain ? 1 : 0);
     const bScore = b.domain === primaryDomain ? 2 : (!b.domain ? 1 : 0);
     return bScore - aScore;

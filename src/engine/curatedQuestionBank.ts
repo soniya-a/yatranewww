@@ -92,6 +92,7 @@ export const GROUP_DISCUSSION_BANK: CuratedQuestionDefinition[] = [
   },
   {
     id: 'gd-bank-04',
+    domain: 'software',
     canonical_title: 'Cybersecurity & Personal Data Privacy vs National Security',
     question_text: 'Topic: End-to-End Encryption vs Law Enforcement Access: Should tech platforms build backdoor mechanisms for national security, or does this fatally compromise user data privacy?',
     round: 'Group Discussion',
@@ -140,6 +141,7 @@ export const GROUP_DISCUSSION_BANK: CuratedQuestionDefinition[] = [
   },
   {
     id: 'gd-bank-06',
+    domain: 'software',
     canonical_title: 'Monolithic vs Microservices Architectures in Enterprise Systems',
     question_text: 'Topic: Microservices Overkill: Have modern engineering teams prematurely adopted microservices complexity for problems that a well-architected modular monolith could solve faster and cheaper?',
     round: 'Group Discussion',
@@ -189,6 +191,7 @@ export const GROUP_DISCUSSION_BANK: CuratedQuestionDefinition[] = [
   },
   {
     id: 'gd-bank-08',
+    domain: 'software',
     canonical_title: 'Open Source Software vs Proprietary Ecosystems in Enterprise AI',
     question_text: 'Topic: Open Source AI Models (Llama, Mistral) vs Proprietary Black-Box APIs (OpenAI, Anthropic): Which model will dominate corporate enterprise adoption over the next decade?',
     round: 'Group Discussion',
@@ -334,6 +337,205 @@ export const GROUP_DISCUSSION_BANK: CuratedQuestionDefinition[] = [
       'Importance of ATP/OSAT and chemical/wafer ecosystem',
       'Academia-industry VLSI and embedded firmware talent pipeline'
     ]
+  },
+  {
+    id: 'gd-bank-14',
+    domain: 'civil',
+    canonical_title: 'Urban Flood Drainage & Retrofitting Aging Bridge Infrastructure',
+    question_text: 'Topic: Retrofitting Aging Infrastructure vs New Greenfield Builds: How should municipal agencies prioritize finite capital between seismic/flood retrofitting of existing bridges and drainage networks versus building new highways and metros?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 95,
+    time_limit_seconds: 300,
+    what_we_look_for: 'Risk-based infrastructure prioritization, structural health monitoring (SHM), stormwater capacity planning, and public safety trade-offs.',
+    follow_up_hint: 'Moderator: Ask how non-destructive testing (NDT) guides retrofit vs replacement decisions.',
+    discussion_context: 'Extreme monsoon events and aging highway decks are increasing structural distress in densely populated metro corridors.',
+    key_perspectives: [
+      'Retrofit Priority: Preserves embodied carbon, safeguards high-traffic corridors, and prevents catastrophic failures at lower disruption cost.',
+      'Greenfield Capacity: Expands mass transit and decongests legacy arterial networks.',
+      'Integrated Asset Strategy: Combine SHM sensor telemetry with risk-ranked capital budgets.'
+    ],
+    expected_points: [
+      'Condition assessment via NDT and load rating',
+      'Climate-adjusted IDF rainfall curves for urban drainage',
+      'Lifecycle maintenance budgets vs political ribbon-cutting projects'
+    ]
+  },
+  {
+    id: 'gd-bank-15',
+    domain: 'civil',
+    canonical_title: 'Modular Precast & BIM Adoption vs Conventional Site Construction',
+    question_text: 'Topic: Precast Modular Construction & Digital BIM Coordination: Can industrialized off-site casting and mandatory BIM clash detection transform schedule reliability and quality on large civil projects, or do transport and customization limits hold it back?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 94,
+    time_limit_seconds: 300,
+    what_we_look_for: 'Constructability awareness, tolerance control, heavy crane/logistics trade-offs, and multidisciplinary MEP/structural coordination.',
+    follow_up_hint: 'Moderator: Probe seismic connection detailing between precast elements.',
+    discussion_context: 'Large metro viaducts, hospitals, and residential towers increasingly weigh precast speed against cast-in-situ flexibility.',
+    key_perspectives: [
+      'Precast Benefits: Factory-controlled curing, reduced rework, faster erection cycles, lower on-site congestion and dust.',
+      'Constraints: High transport cost for oversized segments, strict joint tolerance, upfront mold capex.',
+      'BIM Impact: Eliminates costly field clashes prior to concreting and improves BOQ quantity accuracy.'
+    ],
+    expected_points: [
+      'Joint ductility in seismic zones',
+      'Site logistics and crane reach limitations',
+      'BIM LOD standards across civil, architectural, and MEP teams'
+    ]
+  },
+  {
+    id: 'gd-bank-16',
+    domain: 'data',
+    canonical_title: 'Data Privacy, Algorithmic Bias & Explainable Business Analytics',
+    question_text: 'Topic: Predictive Analytics & Automated Decisioning: How should analytics teams balance commercial personalization accuracy against customer privacy, fairness, and explainability when advising business leaders?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 95,
+    time_limit_seconds: 300,
+    what_we_look_for: 'Ethical data stewardship, bias auditing across demographic slices, transparent KPI assumptions, and privacy-preserving analytics.',
+    follow_up_hint: 'Moderator: Ask how to communicate model uncertainty and proxy variables to non-technical executives.',
+    discussion_context: 'Credit scoring, dynamic pricing, and hiring funnels increasingly rely on statistical scoring models derived from historical user data.',
+    key_perspectives: [
+      'Business Value: Higher conversion, sharper inventory forecasting, and faster anomaly detection.',
+      'Governance Risk: Historical bias amplification, GDPR/DPDP compliance penalties, erosion of customer trust.',
+      'Practical Guardrails: Slice-level error audits, differential aggregation, interpretable baselines alongside complex models.'
+    ],
+    expected_points: [
+      'Distinction between correlation and causal fairness',
+      'Data minimization and retention controls',
+      'Executive interpretability over opaque black-box scores'
+    ]
+  },
+  {
+    id: 'gd-bank-17',
+    canonical_title: 'Engineering Safety & Quality Standards vs Aggressive Schedules',
+    question_text: 'Topic: Safety, Quality & Schedule Pressure: When an engineering project faces severe commercial penalties for delay, how should teams decide whether to compress testing, inspection, or validation stages?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 95,
+    time_limit_seconds: 300,
+    what_we_look_for: 'Professional engineering ethics, risk-matrix thinking, escalation discipline, and clear distinction between negotiable scope and non-negotiable safety margins.',
+    follow_up_hint: 'Moderator: Ask for concrete ways to recover schedule without reducing inspection rigor.',
+    discussion_context: 'Every engineering discipline—from structural load tests and automotive crash validation to substation commissioning and analytics QA—faces deadline pressure.',
+    key_perspectives: [
+      'Non-Negotiable Safety: Skipping statutory tests or tolerance checks creates catastrophic human, legal, and reputational liability.',
+      'Smart Acceleration: Parallelizing independent checks, early defect capture, and phasing non-critical scope.',
+      'Transparent Escalation: Quantifying failure cost and schedule risk objectively for leadership.'
+    ],
+    expected_points: [
+      'Cost of poor quality vs delay penalty trade-off',
+      'Root-cause scheduling bottlenecks vs testing cuts',
+      'Documented sign-off and independent verification'
+    ]
+  },
+  {
+    id: 'gd-bank-18',
+    domain: 'mechanical',
+    canonical_title: 'Circular Manufacturing, Lightweight Composites & Remanufacturing',
+    question_text: 'Topic: Right-to-Repair & Remanufacturing in Industrial Machinery: Should OEMs redesign assemblies for disassembly, repairability, and recycled alloys even if unit assembly costs rise upfront?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 93,
+    time_limit_seconds: 300,
+    what_we_look_for: 'DFMA understanding, fatigue/material lifecycle thinking, fastening vs permanent joining trade-offs, and warranty/spare-part economics.',
+    follow_up_hint: 'Moderator: Probe how modular fasteners affect weight, vibration, and sealing integrity.',
+    discussion_context: 'Automotive, aerospace, and heavy equipment sectors face strict Extended Producer Responsibility (EPR) and sustainability mandates.',
+    key_perspectives: [
+      'Circular Value: Lower lifecycle scrap, reliable spare-part revenue, and compliance with EPR directives.',
+      'Engineering Constraints: Weight penalties, NVH/sealing challenges with bolted joints vs adhesives or welds.',
+      'Balanced Approach: Modularize high-wear subsystems while preserving bonded/welded primary load paths.'
+    ],
+    expected_points: [
+      'Design for Disassembly (DfD) vs structural stiffness',
+      'Recycled alloy consistency and fatigue validation',
+      'Total lifecycle carbon footprint'
+    ]
+  },
+  {
+    id: 'gd-bank-19',
+    domain: 'electrical',
+    canonical_title: 'Smart Substations, HVDC Corridors & Distributed Solar Protection',
+    question_text: 'Topic: Distributed Rooftop Solar & Grid Protection: How should utilities redesign substation protection relays, voltage regulation, and HVDC interconnects to safely handle bidirectional power flow at scale?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 94,
+    time_limit_seconds: 300,
+    what_we_look_for: 'Grounded appreciation of fault currents, directional protection, inverter-based grid inertia, and capex priorities.',
+    follow_up_hint: 'Moderator: Contrast synchronous generator fault contribution with inverter-based renewables.',
+    discussion_context: 'Rapid feeder-level solar and EV charger deployment creates reverse power flow and voltage rise beyond legacy radial grid assumptions.',
+    key_perspectives: [
+      'Protection Evolution: Directional overcurrent relays, SCADA/IEC 61850 automation, and adaptive protection settings.',
+      'Stability Tools: Grid-forming inverters, synchronous condensers, and battery storage buffering.',
+      'Investment Trade-offs: Prioritizing congested feeders and HVDC corridors over blanket replacement.'
+    ],
+    expected_points: [
+      'Bidirectional fault current coordination',
+      'Voltage regulation and reactive power support',
+      'Grid-forming vs grid-following inverters'
+    ]
+  },
+  {
+    id: 'gd-bank-20',
+    domain: 'ece',
+    canonical_title: 'On-Device Edge Intelligence vs Cloud Offloading in Embedded Systems',
+    question_text: 'Topic: Edge Processing vs Cloud Connectivity in Embedded Products: For battery-powered automotive, medical, and industrial devices, should compute stay locally on MCUs/NPUs or offload heavy tasks to the cloud?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 94,
+    time_limit_seconds: 300,
+    what_we_look_for: 'Clear power-budget, deterministic latency, fail-safe connectivity, BOM cost, and security trade-offs.',
+    follow_up_hint: 'Moderator: Ask how OTA firmware updates and thermal envelopes influence silicon selection.',
+    discussion_context: 'Industrial IoT and ADAS systems demand predictable real-time response even during intermittent wireless coverage.',
+    key_perspectives: [
+      'Edge Case: Deterministic sub-10ms latency, zero RF transmission power spikes, offline resilience, privacy by design.',
+      'Cloud Case: Unlimited compute for fleet analytics, simpler device BOM, centralized model updates.',
+      'Hybrid Design: Local safety-critical loop on RTOS/MCU with asynchronous cloud diagnostics.'
+    ],
+    expected_points: [
+      'Power budget (mW) and battery longevity',
+      'Fail-safe deterministic behavior without network',
+      'BOM cost vs recurring cellular/cloud fees'
+    ]
+  },
+  {
+    id: 'gd-bank-21',
+    domain: 'data',
+    canonical_title: 'Real-Time Streaming Dashboards vs Curated Batch Analytics',
+    question_text: 'Topic: Real-Time KPIs vs Curated Batch Reporting: Should business organizations invest heavily in sub-second streaming dashboards for every metric, or do validated daily/weekly batch reports produce better executive decisions?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 93,
+    time_limit_seconds: 300,
+    what_we_look_for: 'Business pragmatism around decision latency, data quality reconciliation, metric noise, and analytics cost.',
+    follow_up_hint: 'Moderator: Give examples of metrics that genuinely need live alerts vs those hurt by noisy short windows.',
+    discussion_context: 'E-commerce, logistics, and fintech leadership often debate whether live operational monitors improve strategic decisions.',
+    key_perspectives: [
+      'Streaming Use Cases: Fraud blocking, checkout outage monitoring, fleet SLA dispatch.',
+      'Batch Strengths: Complete late-arriving event reconciliation, consistent definitions, lower compute cost, reduced reactive knee-jerk decisions.',
+      'Tiered Architecture: Reserve live feeds for operational alerts and curated batch models for boardroom KPIs.'
+    ],
+    expected_points: [
+      'Actionability vs latency SLA',
+      'Data completeness and late-arriving records',
+      'Noise-driven overreaction to short-term fluctuations'
+    ]
   }
 ];
 
@@ -342,7 +544,7 @@ export const APTITUDE_BANK: CuratedQuestionDefinition[] = [
   {
     id: 'apt-bank-01',
     canonical_title: 'Quantitative: Work and Time Efficiency',
-    question_text: 'A and B working together can complete a software testing suite in 12 days. If A works twice as fast as B, in how many days can A alone complete the entire testing suite?',
+    question_text: 'A and B working together can complete an engineering project phase in 12 days. If A works twice as fast as B, in how many days can A alone complete the entire phase?',
     round: 'Aptitude & Logical Reasoning',
     category: 'QUESTION_BANK',
     confidence: 'high',
@@ -382,7 +584,7 @@ export const APTITUDE_BANK: CuratedQuestionDefinition[] = [
   {
     id: 'apt-bank-03',
     canonical_title: 'Quantitative: Probability and Combinatorics',
-    question_text: 'A box contains 4 red, 5 green, and 6 blue network adapters. If 3 adapters are chosen at random without replacement, what is the probability that exactly one adapter is green and two are blue?',
+    question_text: 'A box contains 4 red, 5 green, and 6 blue sensor components. If 3 components are chosen at random without replacement, what is the probability that exactly one component is green and two are blue?',
     round: 'Aptitude & Logical Reasoning',
     category: 'QUESTION_BANK',
     confidence: 'high',
@@ -396,13 +598,13 @@ export const APTITUDE_BANK: CuratedQuestionDefinition[] = [
       'D) 75/455'
     ],
     correct_answer: 'A) 15/91',
-    explanation: 'Step 1: Total adapters = 4 + 5 + 6 = 15.\nStep 2: Total ways to pick 3 adapters = 15C3 = (15 * 14 * 13) / (3 * 2 * 1) = 5 * 7 * 13 = 455.\nStep 3: Favorable ways = (Ways to pick 1 green out of 5) * (Ways to pick 2 blue out of 6) = 5C1 * 6C2 = 5 * (6 * 5 / 2) = 5 * 15 = 75.\nStep 4: Probability = 75 / 455 = (15 * 5) / (91 * 5) = 15/91.',
+    explanation: 'Step 1: Total components = 4 + 5 + 6 = 15.\nStep 2: Total ways to pick 3 components = 15C3 = (15 * 14 * 13) / (3 * 2 * 1) = 5 * 7 * 13 = 455.\nStep 3: Favorable ways = (Ways to pick 1 green out of 5) * (Ways to pick 2 blue out of 6) = 5C1 * 6C2 = 5 * (6 * 5 / 2) = 5 * 15 = 75.\nStep 4: Probability = 75 / 455 = (15 * 5) / (91 * 5) = 15/91.',
     what_we_look_for: 'Correct selection of combinations over permutations and algebraic reduction of fraction.'
   },
   {
     id: 'apt-bank-04',
     canonical_title: 'Logical Reasoning: Syllogisms and Deduction',
-    question_text: 'Statements:\n1. All microservices are scalable architectures.\n2. Some scalable architectures use distributed caches.\n3. No distributed cache is insecure.\n\nConclusions:\nI. Some microservices use distributed caches.\nII. Some scalable architectures are not insecure.\nIII. All insecure systems are not distributed caches.\n\nWhich conclusions logically follow?',
+    question_text: 'Statements:\n1. All calibrated instruments are verified assets.\n2. Some verified assets use automated loggers.\n3. No automated logger is unreliable.\n\nConclusions:\nI. Some calibrated instruments use automated loggers.\nII. Some verified assets are not unreliable.\nIII. All unreliable units are not automated loggers.\n\nWhich conclusions logically follow?',
     round: 'Aptitude & Logical Reasoning',
     category: 'QUESTION_BANK',
     confidence: 'high',
@@ -416,7 +618,7 @@ export const APTITUDE_BANK: CuratedQuestionDefinition[] = [
       'D) All I, II, and III follow'
     ],
     correct_answer: 'B) Only II and III follow',
-    explanation: 'Step 1: Statement 2 says "Some scalable architectures use distributed caches" and Statement 3 says "No distributed cache is insecure". The subset of scalable architectures that use distributed caches must not be insecure. Hence Conclusion II follows.\nStep 2: "No distributed cache is insecure" implies its contrapositive: "No insecure system is a distributed cache" (or all insecure systems are not distributed caches). Hence Conclusion III follows.\nStep 3: While all microservices are scalable architectures, there is no direct intersection guaranteed between microservices and distributed caches (Venn diagram overlap is possible but not necessary). Hence Conclusion I does not definitely follow.',
+    explanation: 'Step 1: Statement 2 says "Some verified assets use automated loggers" and Statement 3 says "No automated logger is unreliable". The subset of verified assets using automated loggers cannot be unreliable. Hence Conclusion II follows.\nStep 2: "No automated logger is unreliable" implies its contrapositive: "All unreliable units are not automated loggers". Hence Conclusion III follows.\nStep 3: While all calibrated instruments are verified assets, no direct overlap is guaranteed between calibrated instruments and automated loggers. Hence Conclusion I does not definitely follow.',
     what_we_look_for: 'Formal deductive logic analysis avoiding assumptions beyond given premises.'
   },
   {
@@ -442,7 +644,7 @@ export const APTITUDE_BANK: CuratedQuestionDefinition[] = [
   {
     id: 'apt-bank-06',
     canonical_title: 'Quantitative: Percentages, Profit and Markup',
-    question_text: 'A cloud infrastructure vendor marks up the retail price of dedicated GPU instances by 40% above cost. During a Black Friday promotion, they offer a 20% discount on the marked price. What is the net profit percentage earned by the vendor?',
+    question_text: 'An industrial equipment supplier marks up the retail price of precision assembly units by 40% above cost. During an annual promotion, they offer a 20% discount on the marked price. What is the net profit percentage earned by the supplier?',
     round: 'Aptitude & Logical Reasoning',
     category: 'QUESTION_BANK',
     confidence: 'high',
@@ -482,7 +684,7 @@ export const APTITUDE_BANK: CuratedQuestionDefinition[] = [
   {
     id: 'apt-bank-08',
     canonical_title: 'Quantitative: Mixtures and Alligation',
-    question_text: 'A database administrator manages two storage pools. Pool X has 90% SSD storage and Pool Y has 60% SSD storage. In what ratio must storage capacity from Pool X and Pool Y be blended so that the resulting combined tier has exactly 78% SSD storage?',
+    question_text: 'A materials engineer blends two alloy batches. Batch X contains 90% copper and Batch Y contains 60% copper. In what ratio must Batch X and Batch Y be blended so that the resulting alloy contains exactly 78% copper?',
     round: 'Aptitude & Logical Reasoning',
     category: 'QUESTION_BANK',
     confidence: 'high',
@@ -502,7 +704,7 @@ export const APTITUDE_BANK: CuratedQuestionDefinition[] = [
   {
     id: 'apt-bank-09',
     canonical_title: 'Verbal Reasoning: Critical Thinking and Argument Weakening',
-    question_text: 'Context: "Company Tech reports that remote software developers write 25% more lines of code per day than on-site developers. The CTO concludes that remote work directly increases developer engineering productivity."\n\nWhich of the following, if true, most seriously weakens the CTO’s conclusion?',
+    question_text: 'Context: "An engineering firm reports that remote project engineers close 25% more work tickets per day than on-site engineers. The Operations Director concludes that remote work directly increases engineering productivity."\n\nWhich of the following, if true, most seriously weakens the director’s conclusion?',
     round: 'Aptitude & Logical Reasoning',
     category: 'QUESTION_BANK',
     confidence: 'high',
@@ -510,13 +712,13 @@ export const APTITUDE_BANK: CuratedQuestionDefinition[] = [
     relevance_score: 92,
     time_limit_seconds: 90,
     aptitude_options: [
-      'A) Remote developers spend less time in informal team discussions than on-site developers.',
-      'B) Lines of code written does not correlate with working software quality, and remote engineers generated 40% more production defects requiring rollbacks.',
-      'C) On-site developers use double-monitor workstations provided by the company.',
-      'D) The company hired more senior developers in the remote cohort than in the on-site cohort.'
+      'A) Remote engineers spend less time in informal team discussions than on-site engineers.',
+      'B) Ticket closure volume does not correlate with deliverable quality, and remote submissions required 40% more rework after quality audits.',
+      'C) On-site engineers use dual-monitor workstations provided by the company.',
+      'D) The company hired more senior engineers in the remote cohort than in the on-site cohort.'
     ],
-    correct_answer: 'B) Lines of code written does not correlate with working software quality, and remote engineers generated 40% more production defects requiring rollbacks.',
-    explanation: 'The CTO’s argument hinges on the unstated assumption that "more lines of code equals higher engineering productivity". Option B directly dismantles this assumption by demonstrating that the higher volume of code resulted in significantly worse production defect rates, proving that lines of code is a misleading proxy for actual productivity.',
+    correct_answer: 'B) Ticket closure volume does not correlate with deliverable quality, and remote submissions required 40% more rework after quality audits.',
+    explanation: 'The argument assumes that "more closed tickets equals higher engineering productivity". Option B directly undermines that assumption by showing higher ticket volume came with significantly higher rework rates, proving volume alone is a misleading proxy for actual productivity.',
     what_we_look_for: 'Identifying metric flaws (Goodhart’s Law) and identifying core premise assumptions.'
   },
   {
@@ -929,7 +1131,7 @@ export const HR_BEHAVIORAL_BANK: CuratedQuestionDefinition[] = [
   {
     id: 'hr-bank-02',
     canonical_title: 'STAR: Handling a Critical Failure or Missed Deadline',
-    question_text: 'Describe a situation where a software bug, project deliverable, or academic deadline failed due to an error on your part. What immediate actions did you take, how did you communicate with stakeholders, and what safeguards did you put in place to prevent recurrence?',
+    question_text: 'Describe a situation where a technical defect, project deliverable, or academic deadline failed due to an error on your part. What immediate actions did you take, how did you communicate with stakeholders, and what safeguards did you put in place to prevent recurrence?',
     round: 'HR & Behavioral',
     category: 'QUESTION_BANK',
     confidence: 'high',
@@ -1056,7 +1258,7 @@ export const HR_BEHAVIORAL_BANK: CuratedQuestionDefinition[] = [
   {
     id: 'hr-bank-07',
     canonical_title: 'STAR: Receiving and Acting on Critical Constructive Feedback',
-    question_text: 'Tell me about the toughest critical feedback you have ever received regarding your technical work, coding style, or communication. How did you react in the moment, and what specific steps did you take to improve?',
+    question_text: 'Tell me about the toughest critical feedback you have ever received regarding your technical work, design approach, or communication. How did you react in the moment, and what specific steps did you take to improve?',
     round: 'HR & Behavioral',
     category: 'QUESTION_BANK',
     confidence: 'high',
@@ -1105,8 +1307,8 @@ export const HR_BEHAVIORAL_BANK: CuratedQuestionDefinition[] = [
   },
   {
     id: 'hr-bank-09',
-    canonical_title: 'STAR: Navigating an Ethical Dilemma in Technology',
-    question_text: 'Have you ever encountered a situation where you noticed a potential security vulnerability, data privacy risk, or ethical shortcut in a codebase or process that others were willing to overlook to hit a release date? How did you respond?',
+    canonical_title: 'STAR: Navigating an Ethical Dilemma in Engineering',
+    question_text: 'Have you ever encountered a situation where you noticed a potential safety concern, quality defect, data risk, or ethical shortcut in a design or process that others were willing to overlook to hit a deadline? How did you respond?',
     round: 'HR & Behavioral',
     category: 'QUESTION_BANK',
     confidence: 'high',

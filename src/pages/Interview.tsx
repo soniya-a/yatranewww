@@ -253,6 +253,7 @@ export default function Interview() {
   const queryRole = queryParams.get('role') || '';
   const queryVR = queryParams.get('vr');
   const queryReportId = queryParams.get('reportId') || '';
+  const queryResumeCompleted = queryParams.get('resumeCompleted') === 'true';
 
   // 2. React Router location state
   const state = (location.state || {}) as any;
@@ -1749,6 +1750,25 @@ export default function Interview() {
           }
         }
 
+        if (existingSession && existingSession.question_set_id === targetSetId && existingSession.is_completed && !queryReportId && !queryResumeCompleted) {
+          // Prior attempt on this question set is already completed: start a fresh attempt from Q1 with a unique sessionId
+          // while preserving the completed session and its assessment report intact on the server.
+          console.log("[Interview] Prior session completed; starting fresh attempt from Q001:", existingSession.session_id || existingSession.id);
+          existingSession = null;
+          setAnswers({});
+          setCodeAnswers({});
+          setCodeExecutionResults({});
+          setBehaviorLogs([]);
+          setChatHistory([]);
+          setGradeResult(null);
+          setActiveReportId(null);
+          setShowPreInterviewModal(true);
+          if (typeof window !== 'undefined') {
+            localStorage.removeItem(`interview_session_${targetSetId}`);
+            localStorage.removeItem(`interview_session_token_${targetSetId}`);
+          }
+        }
+
         if (existingSession && existingSession.question_set_id === targetSetId) {
           console.log("[Interview] Restoring verified session:", existingSession.session_id || existingSession.id);
           const restoredSessId = existingSession.session_id || existingSession.id;
@@ -1846,19 +1866,22 @@ export default function Interview() {
 
           const newSessionPayload = {
             session_id: newSessionId,
-            session_token: storedToken || undefined,
             question_set_id: targetSetId,
+            company: targetCompany,
+            role: targetRole,
+            interview_mode: isVRActive ? 'vr' : 'normal',
             current_question_id: firstQ?.question_id || 'Q001',
             current_question_order: 1,
             answers: {},
+            code_answers: {},
+            code_execution_results: {},
+            behavior_logs: [],
+            proctoring_telemetry: {},
             is_completed: false
           };
 
           try {
             const reqHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
-            if (storedToken) {
-              reqHeaders['x-session-token'] = storedToken;
-            }
             if (authToken) {
               reqHeaders['Authorization'] = `Bearer ${authToken}`;
             }

@@ -676,7 +676,8 @@ test.describe('Authentic Monitoring, Persistence & Mobile Responsive VR Suite', 
     });
 
     await page.addInitScript(({ setId, jwtVal }) => {
-      localStorage.setItem('guest_token', jwtVal);
+      localStorage.setItem('yatra_guest_token', jwtVal);
+      localStorage.setItem('yatra_guest_token_exp', String(Date.now() + 86400_000));
       localStorage.setItem(`interview_set_${setId}`, 'true');
     }, { setId: structSet.set_id, jwtVal: jwt });
 
@@ -693,9 +694,11 @@ test.describe('Authentic Monitoring, Persistence & Mobile Responsive VR Suite', 
       (navigator as any).getGamepads = () => [fakePad];
     });
 
-    await page.goto(`/interview?company=${encodeURIComponent('L&T Construction')}&role=${encodeURIComponent('Structural Engineer')}&setId=${structSet.set_id}&vr=true`);
+    await page.goto(`/interview?company=${encodeURIComponent('L&T Construction')}&role=${encodeURIComponent('Structural Engineer')}&setId=${structSet.set_id}&vr=true&resumeCompleted=true`);
     const startBtn = page.getByRole('button', { name: /Start Placement Interview|Resume Interview Session/i });
-    await startBtn.click().catch(() => {});
+    if (await startBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+      await startBtn.click();
+    }
 
     await expect(page.locator('a-scene')).toBeAttached({ timeout: 15000 });
     const hudText = await page.locator('#vr-ui-overlay').innerText();
@@ -719,5 +722,231 @@ test.describe('Authentic Monitoring, Persistence & Mobile Responsive VR Suite', 
       (window as any).__fakeGamepad.buttons[1].pressed = true;
     });
     await expect(page.getByTestId('cardboard-stereo-overlay')).toBeHidden({ timeout: 5000 });
+  });
+
+  test('8. Completed Normal -> Fresh VR, Completed VR -> Fresh Normal, Unfinished Switching, Reports & Roadmaps', async ({ page }) => {
+    const company = 'L&T Construction';
+    const role = 'Structural Engineer';
+    const skills = 'STAAD.Pro, ETABS, AutoCAD, Reinforced Concrete Design, Steel Structures';
+
+    // Authenticate once via guest token (same authenticated account throughout all attempts)
+    const gtRes = await page.request.post('/api/auth/guest-token');
+    expect(gtRes.ok()).toBeTruthy();
+    const { token: jwt, uid: userId } = await gtRes.json();
+    const headers = { Authorization: `Bearer ${jwt}` };
+
+    // Generate shared canonical question set with saved resume context
+    const setRes = await page.request.post('/api/interview/generate-canonical-set', {
+      headers,
+      data: {
+        company,
+        role,
+        candidateSkills: skills,
+        parsedResume: {
+          domain: 'civil',
+          skills: skills.split(',').map(s => s.trim()),
+          projects: [{ name: 'Seismic Frame Analysis', description: 'Modeled G+8 RC frame in ETABS', technologies: ['ETABS', 'STAAD.Pro'] }]
+        }
+      }
+    });
+    expect(setRes.ok()).toBeTruthy();
+    const qSet = await setRes.json();
+    const setId = qSet.set_id;
+    expect(qSet.questions?.length).toBe(50);
+
+    // Seed exact same authenticated account & saved resume in browser storage (matches src/lib/auth.ts keys)
+    await page.addInitScript(({ tok, uidVal, comp, r, sk, sId }) => {
+      localStorage.setItem('guest_session', 'true');
+      localStorage.setItem('yatra_guest_token', tok);
+      localStorage.setItem('yatra_guest_token_exp', String(Date.now() + 86400_000));
+      localStorage.setItem('guest_uid', uidVal);
+      localStorage.setItem('userName', 'Targeted Verify Candidate');
+      localStorage.setItem('active_interview_context', JSON.stringify({
+        jobId: 'job_lt_structural',
+        company: comp,
+        role: r,
+        jobDescription: 'Design reinforced concrete and steel building frames.',
+        candidateSkills: sk,
+        setId: sId,
+        isVR: false,
+        resumeReference: { domain: 'civil', skills: sk.split(',').map((s: string) => s.trim()) }
+      }));
+    }, { tok: jwt, uidVal: userId, comp: company, r: role, sk: skills, sId: setId });
+
+    // --- FLOW 1A: Start Normal Interview, verify Q1, answer Q1 (advances to Q2), test Unfinished Normal <-> VR Switch ---
+    await page.goto(`/interview?company=${encodeURIComponent(company)}&role=${encodeURIComponent(role)}&setId=${setId}&vr=false`);
+    const startBtn1 = page.getByRole('button', { name: /Start Placement Interview|Resume Interview Session/i });
+    await expect(startBtn1).toBeVisible({ timeout: 20000 });
+    await startBtn1.click();
+    await expect(page.getByText(/Question 1 of 50/i)).toBeVisible({ timeout: 10000 });
+
+    const sessNormal1 = await page.evaluate((sId) => JSON.parse(localStorage.getItem(`interview_session_${sId}`) || '{}'), setId);
+    expect(sessNormal1.session_id).toBeTruthy();
+    expect(sessNormal1.current_question_order).toBe(1);
+
+    // Answer Q001 in Normal mode -> advances to Q002
+    const normalInput = page.locator('input[placeholder*="Type your answer"], textarea').first();
+    await normalInput.fill('Low-carbon blended cements with GGBS cut embodied CO2 while meeting IS 456 durability specs.');
+    await page.getByRole('button', { name: /Submit Answer & Next/i }).click();
+    await expect(page.getByText(/Question 2 of 50/i)).toBeVisible({ timeout: 10000 });
+
+    // Unfinished switch Normal -> VR -> Normal MUST preserve exact same sessionId & Q002!
+    await page.getByRole('button', { name: /3D \/ VR Room/i }).click();
+    await expect(page.locator('#vr-ui-overlay')).toContainText('Q002');
+    const sessDuringSwitch = await page.evaluate((sId) => JSON.parse(localStorage.getItem(`interview_session_${sId}`) || '{}'), setId);
+    expect(sessDuringSwitch.session_id).toBe(sessNormal1.session_id);
+    expect(sessDuringSwitch.answers?.Q001).toContain('IS 456');
+
+    await page.getByRole('button', { name: 'Standard View' }).click();
+    await expect(page.getByText(/Question 2 of 50/i)).toBeVisible({ timeout: 10000 });
+    const sessBackNormal = await page.evaluate((sId) => JSON.parse(localStorage.getItem(`interview_session_${sId}`) || '{}'), setId);
+    expect(sessBackNormal.session_id).toBe(sessNormal1.session_id);
+
+    // Complete Normal Interview (grade report marks session completed & generates report)
+    const normalReportRes = await page.request.post('/api/interview/grade', {
+      headers,
+      data: {
+        sessionId: sessNormal1.session_id,
+        questionSetId: setId,
+        company,
+        role,
+        candidateSkills: skills,
+        answers: { Q001: 'Low-carbon blended cements with GGBS cut embodied CO2 while meeting IS 456 durability specs.' },
+        interviewMode: 'normal'
+      }
+    });
+    expect(normalReportRes.ok()).toBeTruthy();
+    const normalReport = await normalReportRes.json();
+    expect(typeof normalReport.overall_score).toBe('number');
+    expect(normalReport.interview_mode).toBe('normal');
+
+    const saveDoneNormal = await page.request.post('/api/interview/session/save', {
+      headers,
+      data: {
+        session_id: sessNormal1.session_id,
+        question_set_id: setId,
+        company,
+        role,
+        current_question_id: 'Q050',
+        current_question_order: 50,
+        answers: { Q001: 'Low-carbon blended cements with GGBS cut embodied CO2 while meeting IS 456 durability specs.' },
+        interview_mode: 'normal',
+        is_completed: true
+      }
+    });
+    expect(saveDoneNormal.ok()).toBeTruthy();
+
+    // Generate & retrieve Career Roadmap after Normal Interview
+    const rmNormalRes = await page.request.post('/api/roadmap/generate', {
+      headers,
+      data: {
+        company,
+        role,
+        domain: 'civil',
+        resumeSkills: skills.split(',').map(s => s.trim()),
+        missingSkills: ['Seismic Detailing IS 13920', 'BIM Coordination'],
+        interviewEvidence: [{ company, role, score: normalReport.overall_score, weaknesses: normalReport.top_3_weak_areas || [] }]
+      }
+    });
+    expect(rmNormalRes.ok()).toBeTruthy();
+    const rmNormalLatest = await page.request.get(`/api/roadmap/latest?company=${encodeURIComponent(company)}&role=${encodeURIComponent(role)}`, { headers });
+    expect(rmNormalLatest.ok()).toBeTruthy();
+    const rmNormalData = await rmNormalLatest.json();
+    expect(rmNormalData.roadmap?.company).toBe(company);
+    expect(rmNormalData.roadmap?.role).toBe(role);
+
+    // --- FLOW 1B: Launch FRESH VR Interview after Completed Normal (same user, company, role, setId) ---
+    await page.goto(`/interview?company=${encodeURIComponent(company)}&role=${encodeURIComponent(role)}&setId=${setId}&vr=true`);
+    const startVrBtn = page.getByRole('button', { name: /Start Placement Interview/i });
+    await expect(startVrBtn).toBeVisible({ timeout: 20000 });
+    await startVrBtn.click();
+    await expect(page.locator('#vr-ui-overlay')).toContainText('Q001');
+
+    const sessVrFresh = await page.evaluate((sId) => JSON.parse(localStorage.getItem(`interview_session_${sId}`) || '{}'), setId);
+    expect(sessVrFresh.session_id).toBeTruthy();
+    expect(sessVrFresh.session_id).not.toBe(sessNormal1.session_id);
+    expect(sessVrFresh.current_question_order).toBe(1);
+    expect(Object.keys(sessVrFresh.answers || {}).length).toBe(0);
+    expect(sessVrFresh.is_completed).toBe(false);
+
+    // --- FLOW 2A: Answer Q1 in VR, complete VR Interview, generate report + roadmap ---
+    const vrInput = page.locator('input[placeholder*="Type your answer"]').first();
+    await vrInput.fill('Precast seismic joints require ductile reinforcement per IS 13920 with non-destructive verification.');
+    await page.getByRole('button', { name: /Submit & Next/i }).click();
+    await expect(page.locator('#vr-ui-overlay')).toContainText('Q002', { timeout: 10000 });
+
+    const vrReportRes = await page.request.post('/api/interview/grade', {
+      headers,
+      data: {
+        sessionId: sessVrFresh.session_id,
+        questionSetId: setId,
+        company,
+        role,
+        candidateSkills: skills,
+        answers: { Q001: 'Precast seismic joints require ductile reinforcement per IS 13920 with non-destructive verification.' },
+        interviewMode: 'vr'
+      }
+    });
+    expect(vrReportRes.ok()).toBeTruthy();
+    const vrReport = await vrReportRes.json();
+    expect(typeof vrReport.overall_score).toBe('number');
+    expect(vrReport.interview_mode).toBe('vr');
+    expect(vrReport.id).not.toBe(normalReport.id);
+
+    const saveDoneVr = await page.request.post('/api/interview/session/save', {
+      headers,
+      data: {
+        session_id: sessVrFresh.session_id,
+        question_set_id: setId,
+        company,
+        role,
+        current_question_id: 'Q050',
+        current_question_order: 50,
+        answers: { Q001: 'Precast seismic joints require ductile reinforcement per IS 13920 with non-destructive verification.' },
+        interview_mode: 'vr',
+        is_completed: true
+      }
+    });
+    expect(saveDoneVr.ok()).toBeTruthy();
+
+    // Generate & retrieve Career Roadmap after VR Interview
+    const rmVrRes = await page.request.post('/api/roadmap/generate', {
+      headers,
+      data: {
+        company,
+        role,
+        domain: 'civil',
+        resumeSkills: skills.split(',').map(s => s.trim()),
+        missingSkills: ['Wind Tunnel Load Modeling', 'BIM Coordination'],
+        interviewEvidence: [{ company, role, score: vrReport.overall_score, weaknesses: vrReport.top_3_weak_areas || [] }]
+      }
+    });
+    expect(rmVrRes.ok()).toBeTruthy();
+    const rmVrLatest = await page.request.get(`/api/roadmap/latest?company=${encodeURIComponent(company)}&role=${encodeURIComponent(role)}`, { headers });
+    expect(rmVrLatest.ok()).toBeTruthy();
+    const rmVrData = await rmVrLatest.json();
+    expect(rmVrData.roadmap?.company).toBe(company);
+    expect(rmVrData.roadmap?.role).toBe(role);
+
+    // --- FLOW 2B: Launch FRESH Normal Interview after Completed VR (same user, company, role, setId) ---
+    await page.goto(`/interview?company=${encodeURIComponent(company)}&role=${encodeURIComponent(role)}&setId=${setId}&vr=false`);
+    const startNormalFreshBtn = page.getByRole('button', { name: /Start Placement Interview/i });
+    await expect(startNormalFreshBtn).toBeVisible({ timeout: 20000 });
+    await startNormalFreshBtn.click();
+    await expect(page.getByText(/Question 1 of 50/i)).toBeVisible({ timeout: 10000 });
+
+    const sessNormalFresh = await page.evaluate((sId) => JSON.parse(localStorage.getItem(`interview_session_${sId}`) || '{}'), setId);
+    expect(sessNormalFresh.session_id).toBeTruthy();
+    expect(sessNormalFresh.session_id).not.toBe(sessNormal1.session_id);
+    expect(sessNormalFresh.session_id).not.toBe(sessVrFresh.session_id);
+    expect(sessNormalFresh.current_question_order).toBe(1);
+    expect(Object.keys(sessNormalFresh.answers || {}).length).toBe(0);
+    expect(sessNormalFresh.is_completed).toBe(false);
+
+    // Verify both prior completed reports are STILL retrievable independently via authenticated GET
+    const oldNormalRpt = await page.request.get(`/api/interview/report/${encodeURIComponent(normalReport.id)}`, { headers });
+    const oldVrRpt = await page.request.get(`/api/interview/report/${encodeURIComponent(vrReport.id)}`, { headers });
+    expect(oldNormalRpt.ok()).toBeTruthy();
+    expect(oldVrRpt.ok()).toBeTruthy();
   });
 });

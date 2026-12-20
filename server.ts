@@ -1604,17 +1604,24 @@ async function startServer() {
         }
       }
 
+      const companyQ = typeof req.query.company === 'string' ? req.query.company.trim() : undefined;
+      const roleQ = typeof req.query.role === 'string' ? req.query.role.trim() : undefined;
       const cached = uid ? userRoadmapStore.get(uid) : undefined;
-      if (cached) {
-        return res.json({ roadmap: cached.roadmap, metadata: cached.metadata });
+      const cachedMatches = cached && (
+        (!companyQ || cached.roadmap?.company?.toLowerCase() === companyQ.toLowerCase()) &&
+        (!roleQ || cached.roadmap?.role?.toLowerCase() === roleQ.toLowerCase())
+      );
+      if (cachedMatches) {
+        return res.json({ roadmap: cached!.roadmap, metadata: cached!.metadata });
       }
       if (uid) {
-        const companyQ = typeof req.query.company === 'string' ? req.query.company : undefined;
-        const roleQ = typeof req.query.role === 'string' ? req.query.role : undefined;
         const dbRoadmap = await dbGetLatestCareerRoadmap(uid, companyQ, roleQ);
         if (dbRoadmap) {
           return res.json({ roadmap: dbRoadmap, metadata: { user_id: uid, company: dbRoadmap.company, role: dbRoadmap.role, generated_at: dbRoadmap.generated_at } });
         }
+      }
+      if (cached && !companyQ && !roleQ) {
+        return res.json({ roadmap: cached.roadmap, metadata: cached.metadata });
       }
       return res.json({ roadmap: null });
     } catch (err: any) {
@@ -2556,6 +2563,16 @@ ${resumeText.substring(0, 30000)}`;
       console.error("[ESCO Matching Error]", err?.message || err);
       return res.status(500).json({ error: "ESCO matching failed" });
     }
+  });
+
+  // ── Runtime Health & Deployment Commit Metadata ────────────────────────────
+  app.get("/api/health", (_req, res) => {
+    return res.json({
+      status: "ok",
+      commit: process.env.RENDER_GIT_COMMIT || null,
+      branch: process.env.RENDER_GIT_BRANCH || null,
+      service: process.env.RENDER_SERVICE_NAME || null
+    });
   });
 
   // ── Database Health Check Endpoint ─────────────────────────────────────────
