@@ -207,8 +207,9 @@ test.describe('Authentic Monitoring, Persistence & Mobile Responsive VR Suite', 
     const startBtn = page.getByRole('button', { name: /Start Placement Interview|Resume Interview Session/i });
     await expect(startBtn).toBeVisible({ timeout: 25000 });
 
-    // Wait up to 8s for MediaPipe model to finish initializing before starting
-    await expect(page.getByText(/Model:\s*ready/i)).toBeVisible({ timeout: 15000 }).catch(() => {});
+    // Wait for MediaPipe model to finish initializing before starting (extra headroom when CDN/WASM downloads online)
+    const modelWaitMs = process.env.VERIFY_ONLINE_MEDIAPIPE === '1' ? 25000 : 15000;
+    await expect(page.getByText(/Model:\s*ready/i)).toBeVisible({ timeout: modelWaitMs }).catch(() => {});
     await startBtn.click();
     await expect(startBtn).toBeHidden({ timeout: 10000 });
 
@@ -290,13 +291,19 @@ test.describe('Authentic Monitoring, Persistence & Mobile Responsive VR Suite', 
     expect(reportUrl).toContain('reportId=');
   });
 
-  test('4. Desktop VR, Mobile Portrait-to-Landscape, Unsupported WebXR Fallback, In-World Controls & Mode Switching Preserves Progress', async ({ page, context }) => {
+  test('4. Restored VR Visuals, Mobile Landscape, Cardboard Stereoscopic Rendering, Gamepad Control & Mode Continuity', async ({ page, context }) => {
     await context.grantPermissions(['camera', 'microphone']);
 
-    // Test at Mobile Portrait first (390x844), with WebXR disabled to test transparent non-stereoscopic fallback
+    // Test at Mobile Portrait first (390x844), with WebXR disabled + DeviceOrientationEvent permission stub
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'xr', { value: undefined, configurable: true });
+      (window as any).__motionPermissionRequested = false;
+      (window as any).DeviceOrientationEvent = (window as any).DeviceOrientationEvent || function () {};
+      (window as any).DeviceOrientationEvent.requestPermission = async () => {
+        (window as any).__motionPermissionRequested = true;
+        return 'granted';
+      };
     });
 
     await page.goto('/interview?company=Google&role=Software%20Engineer&vr=true');
@@ -310,20 +317,20 @@ test.describe('Authentic Monitoring, Persistence & Mobile Responsive VR Suite', 
     const portraitOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(portraitOverflow).toBeFalsy();
 
-    // Verify In-World 3D controls exist inside the A-Frame room and respond to click/raycast dispatch
-    await expect(page.locator('#vr-inworld-controls')).toBeAttached();
-    await expect(page.locator('#vr-btn-repeat')).toBeAttached();
-    await expect(page.locator('#vr-btn-mic')).toBeAttached();
-    await expect(page.locator('#vr-btn-submit')).toBeAttached();
-    await expect(page.locator('#vr-btn-next')).toBeAttached();
-    await expect(page.locator('#vr-btn-finish')).toBeAttached();
-    await expect(page.locator('#vr-btn-exit')).toBeAttached();
+    // Verify restored room design: blocking black console, webcam PiP, Zoom controls, and Enter AR are REMOVED!
+    await expect(page.locator('#vr-inworld-controls')).toHaveCount(0);
+    await expect(page.locator('#vr-aptitude-panel')).toHaveCount(0);
+    await expect(page.locator('button:has-text("Enter AR")')).toHaveCount(0);
+    await expect(page.locator('text=Camera Zoom')).toHaveCount(0);
+    await expect(page.locator('text=/^MP:/')).toHaveCount(0);
 
-    // Test in-world Repeat and Voice toggle controls respond directly in DOM
-    await page.evaluate(() => {
-      document.getElementById('vr-btn-repeat')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      document.getElementById('vr-btn-mic')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    // Subtle peripheral headset dock is hidden before entering headset so Mr. Vinodh is unobstructed
+    await expect(page.locator('#vr-headset-side-dock')).toBeAttached();
+    const isDockVisiblePre = await page.evaluate(() => {
+      const el = document.getElementById('vr-headset-side-dock') as any;
+      return el?.object3D ? Boolean(el.object3D.visible) : el?.getAttribute('visible') === 'true';
     });
+    expect(isDockVisiblePre).toBe(false);
 
     // Rotate to Mobile Landscape (844x390) -> verify rotation clears portrait banner and maintains viewport without clipping
     await page.setViewportSize({ width: 844, height: 390 });
@@ -332,42 +339,93 @@ test.describe('Authentic Monitoring, Persistence & Mobile Responsive VR Suite', 
     const landscapeOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(landscapeOverflow).toBeFalsy();
 
-    // Verify Enter VR button triggers honest Non-Stereoscopic Fullscreen 3D Fallback when WebXR is unsupported
+    if (process.env.VERIFY_ONLINE_MEDIAPIPE === '1') {
+      await page.waitForFunction(() => Boolean((window as any).AFRAME?.THREE?.StereoCamera), { timeout: 15000 });
+    }
+    if (await page.evaluate(() => Boolean((window as any).AFRAME))) {
+      await page.waitForFunction(() => Boolean((document.querySelector('a-scene') as any)?.hasLoaded), { timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(900);
+    }
+
+    // Capture Mobile Landscape restored 3D room screenshot (before headset split)
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, 'mobile-landscape-vr.png'), fullPage: false });
+
+    // Click single "Enter VR Headset" button -> requests motion permission, enters Cardboard Stereoscopic Mode & pauses face monitoring
     const enterVrBtn = page.getByTestId('enter-vr-button');
     await expect(enterVrBtn).toBeVisible();
     await enterVrBtn.click();
-    await expect(page.getByText(/WebXR immersive headset mode is not supported/i)).toBeVisible({ timeout: 5000 });
-    await expect(page.getByTestId('vr-presentation-mode-badge')).toContainText('Non-Stereoscopic');
 
-    // Wait briefly if A-Frame CDN loaded before capturing screenshot (zero blocking when offline)
-    if (await page.evaluate(() => Boolean((window as any).AFRAME))) {
-      await page.waitForFunction(() => Boolean((document.querySelector('a-scene') as any)?.hasLoaded), { timeout: 5000 }).catch(() => {});
-      await page.waitForTimeout(800);
+    await expect(page.getByTestId('cardboard-stereo-overlay')).toBeVisible({ timeout: 6000 });
+    // Top bar & bottom 2D chat bar MUST hide cleanly inside headset immersion
+    await expect(page.locator('input[placeholder*="Type your answer"]')).toBeHidden();
+    expect(await page.evaluate(() => Boolean((window as any).__motionPermissionRequested))).toBeTruthy();
+    // Subtle peripheral headset controls become visible inside immersion
+    await expect.poll(async () => page.evaluate(() => {
+      const el = document.getElementById('vr-headset-side-dock') as any;
+      return el?.object3D ? Boolean(el.object3D.visible) : el?.getAttribute('visible') === 'true';
+    }), { timeout: 5000 }).toBe(true);
+
+    // Wait a couple frames if A-Frame loaded and check genuine StereoCamera left/right eye separation
+    const hasAframe = await page.evaluate(() => Boolean((window as any).AFRAME));
+    if (hasAframe) {
+      await page.waitForTimeout(600);
+      const stereoDebug = await page.evaluate(() => (window as any).__yatraStereoDebug || null);
+      console.log('[StereoCamera Debug Metrics]', stereoDebug);
+      if (process.env.VERIFY_ONLINE_MEDIAPIPE === '1') {
+        expect(stereoDebug?.active).toBe(true);
+      }
+      if (stereoDebug?.active) {
+        expect(stereoDebug.eyeSep).toBeCloseTo(0.064, 3);
+        expect(stereoDebug.leftCameraX).not.toBeCloseTo(stereoDebug.rightCameraX, 4);
+        expect(stereoDebug.leftProjOffset).toBeGreaterThan(0);
+        expect(stereoDebug.rightProjOffset).toBeLessThan(0);
+        expect(stereoDebug.leftViewport[2]).toBeGreaterThan(0);
+        expect(stereoDebug.rightViewport[0]).toBeGreaterThan(0);
+      }
     }
 
-    // Capture Mobile Landscape 3D Room screenshot while in fullscreen non-stereoscopic mode
-    await page.screenshot({ path: path.join(ARTIFACT_DIR, 'mobile-landscape-vr.png'), fullPage: false });
+    // Capture centered Mobile Smartphone Stereoscopic Cardboard Split-Eye screenshot before moving rig
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, 'mobile-stereo-headset.png'), fullPage: false });
 
-    // Exit fullscreen before Playwright resizes window bounds to 915x412 and Desktop
-    const exitFsBtn = page.getByRole('button', { name: /Exit Fullscreen/i });
-    if (await exitFsBtn.isVisible().catch(() => false)) {
-      await exitFsBtn.click();
-      await page.waitForTimeout(300);
+    // Test Bluetooth/Keyboard HID & Gamepad movement clamping inside office bounds (prevents walking through desk)
+    await page.keyboard.press('w');
+    await page.keyboard.press('w');
+    await page.keyboard.press('w');
+    await page.keyboard.press('w');
+    await page.keyboard.press('e'); // snap turn -30deg
+    const rigCheck = await page.evaluate(() => (window as any).__yatraRigState || null);
+    if (rigCheck) {
+      expect(rigCheck.z).toBeGreaterThanOrEqual(-0.051);
+      expect(Math.abs(rigCheck.x)).toBeLessThanOrEqual(3.21);
+      expect(rigCheck.yawDeg).toBe(-30);
     }
+
+    // Test peripheral in-world headset buttons respond cleanly
+    await page.evaluate(() => {
+      document.getElementById('vr-btn-repeat')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      document.getElementById('vr-btn-mic')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // Exit Headset via Exit Headset button -> restores normal Desktop/Mobile 3D HUD & re-centers seated rig!
+    await page.getByTestId('exit-headset-button').click();
+    await expect(page.getByTestId('cardboard-stereo-overlay')).toBeHidden({ timeout: 5000 });
+    await expect(page.getByTestId('enter-vr-button')).toBeVisible({ timeout: 5000 });
 
     // Verify secondary multi-viewport size (915x412 Pixel landscape)
     await page.setViewportSize({ width: 915, height: 412 });
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBeTruthy();
 
-    // Desktop VR size + submit Q1 using VR mode -> switch to Standard View -> verify Q2 & Q1 answer preserved!
+    // Desktop VR size (1280x800) -> capture clean restored Desktop VR screenshot!
     await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, 'desktop-vr-restored.png'), fullPage: false });
+
     const vrInput = page.locator('input[placeholder*="Type your answer"]').first();
     if (await vrInput.isVisible().catch(() => false)) {
       await vrInput.fill('Canonical VR response for question 1 verifying mode switch answer preservation.');
       await page.getByRole('button', { name: /Submit & Next/i }).click();
     } else {
-      // Trigger in-world option A or Next via DOM click on #vr-btn-next
       await page.evaluate(() => document.getElementById('vr-btn-next')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
     }
     await page.waitForTimeout(700);
@@ -402,19 +460,24 @@ test.describe('Authentic Monitoring, Persistence & Mobile Responsive VR Suite', 
     await startBtn.click();
     await expect(page.locator('a-scene')).toBeAttached({ timeout: 15000 });
 
-    // Wait briefly for WebXR check badge -> dispatch A-Frame enter-vr event to simulate active XR headset session
+    // Dispatch A-Frame enter-vr event to simulate active XR headset session -> hides 2D HUD & reveals peripheral dock
     await page.evaluate(() => {
       const sceneEl = document.querySelector('a-scene');
       sceneEl?.dispatchEvent(new CustomEvent('enter-vr'));
     });
 
-    await expect(page.getByTestId('vr-presentation-mode-badge')).toContainText('WebXR Stereoscopic VR');
+    await expect.poll(async () => page.evaluate(() => {
+      const el = document.getElementById('vr-headset-side-dock') as any;
+      return el?.object3D ? Boolean(el.object3D.visible) : el?.getAttribute('visible') === 'true';
+    }), { timeout: 5000 }).toBe(true);
+    await expect(page.locator('input[placeholder*="Type your answer"]')).toBeHidden();
 
     // Exit XR & generate report to verify CAMERA_PAUSED_VR_IMMERSION and 'VR Occlusion Active' status (zero misconduct)
     await page.evaluate(() => {
       const sceneEl = document.querySelector('a-scene');
       sceneEl?.dispatchEvent(new CustomEvent('exit-vr'));
     });
+    await expect(page.locator('input[placeholder*="Type your answer"]')).toBeVisible({ timeout: 5000 });
 
     // Submit an answer on Q001 so report can be generated
     const vrInput = page.locator('input[placeholder*="Type your answer"]').first();
@@ -575,5 +638,86 @@ test.describe('Authentic Monitoring, Persistence & Mobile Responsive VR Suite', 
       }
     });
     expect(crossUserGrade.status()).toBe(403);
+  });
+
+  test('7. Emulated Gamepad API Bluetooth control, Structural Engineer Q001 domain sync, and zero Q51 completion overflow', async ({ page }) => {
+    // 1. Verify Structural Engineering Q001 uses civil/infrastructure GD rather than Generative AI software prompt
+    const gtRes = await page.request.post('/api/auth/guest-token');
+    const { token: jwt } = await gtRes.json();
+    const structSetRes = await page.request.post('/api/interview/generate-canonical-set', {
+      headers: { Authorization: `Bearer ${jwt}` },
+      data: {
+        company: 'L&T Construction',
+        role: 'Structural Engineer',
+        candidateSkills: 'STAAD.Pro, ETABS, AutoCAD, Reinforced Concrete Design, Steel Structures'
+      }
+    });
+    expect(structSetRes.ok()).toBeTruthy();
+    const structSet = await structSetRes.json();
+    const q1 = structSet.questions?.[0];
+    expect(q1?.question_id).toBe('Q001');
+    expect(q1?.question_text || '').toMatch(/Concrete|Infrastructure|Structural|Seismic/i);
+    expect(q1?.question_text || '').not.toMatch(/software hiring/i);
+
+    // 2. Save a completed session on that set & confirm VR Room renders DONE / COMPLETE (NOT Q51 or Q051 or stale quote!)
+    const doneSessionId = `SES_DONE_${Date.now()}`;
+    await page.request.post('/api/interview/session/save', {
+      headers: { Authorization: `Bearer ${jwt}` },
+      data: {
+        session_id: doneSessionId,
+        question_set_id: structSet.set_id,
+        company: 'L&T Construction',
+        role: 'Structural Engineer',
+        current_question_id: structSet.questions[structSet.questions.length - 1]?.question_id || 'Q050',
+        current_question_order: structSet.questions.length,
+        answers: { Q001: 'Life-cycle durability and IS 456 compliance justify initial capex.' },
+        is_completed: true
+      }
+    });
+
+    await page.addInitScript(({ setId, jwtVal }) => {
+      localStorage.setItem('guest_token', jwtVal);
+      localStorage.setItem(`interview_set_${setId}`, 'true');
+    }, { setId: structSet.set_id, jwtVal: jwt });
+
+    // Mock Gamepad API controller (axes + Button 1 exit) before loading VR
+    await page.addInitScript(() => {
+      const fakePad: any = {
+        id: 'VR-BOX Bluetooth Joystick (Emulated)',
+        index: 0,
+        connected: true,
+        axes: [0, -0.8, 0.7, 0],
+        buttons: Array.from({ length: 8 }, () => ({ pressed: false, touched: false, value: 0 }))
+      };
+      (window as any).__fakeGamepad = fakePad;
+      (navigator as any).getGamepads = () => [fakePad];
+    });
+
+    await page.goto(`/interview?company=${encodeURIComponent('L&T Construction')}&role=${encodeURIComponent('Structural Engineer')}&setId=${structSet.set_id}&vr=true`);
+    const startBtn = page.getByRole('button', { name: /Start Placement Interview|Resume Interview Session/i });
+    await startBtn.click().catch(() => {});
+
+    await expect(page.locator('a-scene')).toBeAttached({ timeout: 15000 });
+    const hudText = await page.locator('#vr-ui-overlay').innerText();
+    expect(hudText).not.toContain('Q51');
+    expect(hudText).not.toContain('Q051');
+    expect(hudText).not.toContain('Generative AI');
+
+    // Verify Gamepad polling moves & snap-turns camera safely and Button 1 exits headset mode cleanly
+    await page.getByTestId('enter-vr-button').click();
+    await expect(page.getByTestId('cardboard-stereo-overlay')).toBeVisible({ timeout: 6000 });
+    await page.waitForTimeout(450);
+
+    const rigState = await page.evaluate(() => (window as any).__yatraRigState || null);
+    if (rigState) {
+      expect(rigState.z).toBeGreaterThanOrEqual(-0.051);
+      expect(rigState.yawDeg).not.toBe(0);
+    }
+
+    // Trigger Emulated Bluetooth Gamepad Button 1 (B / Exit)
+    await page.evaluate(() => {
+      (window as any).__fakeGamepad.buttons[1].pressed = true;
+    });
+    await expect(page.getByTestId('cardboard-stereo-overlay')).toBeHidden({ timeout: 5000 });
   });
 });

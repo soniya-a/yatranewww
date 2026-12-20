@@ -2016,7 +2016,12 @@ async function generateRoundQuestionSlice(params: {
     }
   }
 
-  const curatedBank = getCuratedQuestionsForRound(targetRound);
+  const rawCuratedBank = getCuratedQuestionsForRound(targetRound);
+  const curatedBank = [...rawCuratedBank].sort((a, b) => {
+    const aScore = a.domain === primaryDomain ? 2 : (!a.domain ? 1 : 0);
+    const bScore = b.domain === primaryDomain ? 2 : (!b.domain ? 1 : 0);
+    return bScore - aScore;
+  });
   if (!isNonSoftwareTechnicalRound) {
     for (const cq of curatedBank) {
       if (roundQuestions.length >= targetCount) break;

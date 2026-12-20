@@ -17,6 +17,7 @@ export interface CuratedQuestionDefinition extends Omit<CanonicalInterviewQuesti
 export const GROUP_DISCUSSION_BANK: CuratedQuestionDefinition[] = [
   {
     id: 'gd-bank-01',
+    domain: 'software',
     canonical_title: 'AI Automation vs Job Creation in the Global Tech Workforce',
     question_text: 'Topic: Generative AI and Automation: Will it create higher-value roles or accelerate entry-level unemployment for engineering graduates? Present structured arguments covering productivity gains, economic shifts, and workforce upskilling.',
     round: 'Group Discussion',
@@ -41,6 +42,7 @@ export const GROUP_DISCUSSION_BANK: CuratedQuestionDefinition[] = [
   },
   {
     id: 'gd-bank-02',
+    domain: 'mechanical',
     canonical_title: 'Electric Vehicles vs Hydrogen Fuel Cells for Sustainable Mobility',
     question_text: 'Topic: Electric Vehicles (Lithium-ion Battery Tech) vs Hydrogen Fuel Cells: Which technology represents the more viable long-term solution for decarbonising transportation in developing nations?',
     round: 'Group Discussion',
@@ -235,6 +237,7 @@ export const GROUP_DISCUSSION_BANK: CuratedQuestionDefinition[] = [
   },
   {
     id: 'gd-bank-10',
+    domain: 'electrical',
     canonical_title: 'Renewable Energy Transition vs Grid Stability and Baseload Power',
     question_text: 'Topic: Renewable Energy Transition: Can nations achieve 100% renewable power grids without investing in next-generation Nuclear Fission/Fusion as baseload capacity?',
     round: 'Group Discussion',
@@ -255,6 +258,81 @@ export const GROUP_DISCUSSION_BANK: CuratedQuestionDefinition[] = [
       'Capital expenditure and construction lead times',
       'The "duck curve" and rapid ramp-rate grid requirements',
       'Nuclear waste management vs solar panel recycling lifecycles'
+    ]
+  },
+  {
+    id: 'gd-bank-11',
+    domain: 'civil',
+    canonical_title: 'Climate-Resilient Infrastructure & Low-Carbon Concrete Mandates',
+    question_text: 'Topic: Green Concrete & Climate-Resilient Urban Infrastructure: Should governments mandate low-carbon blended cements and stricter seismic/flood resilience standards even if initial public project costs rise by 15-25%?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 96,
+    time_limit_seconds: 300,
+    what_we_look_for: 'Balanced engineering perspective across structural durability, embodied carbon reduction, lifecycle maintenance cost, and public procurement realities.',
+    follow_up_hint: 'Moderator: Ask how engineers validate early strength and code compliance when using fly-ash, GGBS, or geopolymer mixes.',
+    discussion_context: 'Portland cement production accounts for roughly 8% of global CO2 emissions while rapid urbanization and extreme rainfall events test bridges, highways, and stormwater networks.',
+    key_perspectives: [
+      'Lifecycle Economics: Upfront resilience capex dramatically reduces post-disaster rehabilitation and structural retrofit expenses.',
+      'Material Supply Chain: Geopolymer and supplementary cementitious materials require regional quality standardization and field curing discipline.',
+      'Execution Balance: Phased mandates starting with high-load transit corridors, bridges, and coastal infrastructure.'
+    ],
+    expected_points: [
+      'Embodied carbon vs structural service life and durability',
+      'IS/ACI/Eurocode compliance and destructive/non-destructive field testing',
+      'Whole-life costing rather than lowest-bid (L1) tendering alone'
+    ]
+  },
+  {
+    id: 'gd-bank-12',
+    domain: 'mechanical',
+    canonical_title: 'Smart Manufacturing Robotics vs Skilled Machinist Workforce',
+    question_text: 'Topic: Industry 4.0 Automation & Digital Twins in Precision Manufacturing: How can core manufacturing firms maximize CNC/robotic throughput while upskilling shop-floor mechanical engineers and technicians?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 94,
+    time_limit_seconds: 300,
+    what_we_look_for: 'Practical grasp of manufacturing tolerances, predictive maintenance, capital ROI, and human-robot shop-floor collaboration.',
+    follow_up_hint: 'Moderator: Ask about SME supplier readiness where legacy machine tools dominate production lines.',
+    discussion_context: 'Automotive, aerospace, and heavy machinery OEMs increasingly adopt automated inspection, additive manufacturing, and digital twin telemetry.',
+    key_perspectives: [
+      'Quality & Precision: Cobots and closed-loop CNC metrology cut scrap rates and improve repeatability in safety-critical assemblies.',
+      'Workforce Transition: Retraining experienced machinists into robotics supervision, CAD/CAM programming, and reliability engineering.',
+      'SME Pragmatism: Retrofitting sensors onto existing presses and lathes before full greenfield factory replacement.'
+    ],
+    expected_points: [
+      'OEE (Overall Equipment Effectiveness) and downtime reduction',
+      'Tolerance stack-up and ISO quality compliance',
+      'Pragmatic capex phasing for tier-2 and tier-3 suppliers'
+    ]
+  },
+  {
+    id: 'gd-bank-13',
+    domain: 'ece',
+    canonical_title: 'Indigenous Semiconductor Fabrication & Edge Hardware Sovereignty',
+    question_text: 'Topic: Domestic Semiconductor Fabs vs Asset-Light Chip Design: Should emerging economies subsidize billion-dollar silicon foundries or concentrate capital on VLSI design, OSAT packaging, and embedded edge hardware?',
+    round: 'Group Discussion',
+    category: 'QUESTION_BANK',
+    confidence: 'high',
+    difficulty: 'Medium',
+    relevance_score: 94,
+    time_limit_seconds: 300,
+    what_we_look_for: 'Understanding of mature vs leading-edge process nodes, semiconductor supply-chain choke points, OSAT packaging, and talent ecosystems.',
+    follow_up_hint: 'Moderator: Distinguish sub-5nm logic nodes from 28nm-65nm automotive, power, and IoT silicon demand.',
+    discussion_context: 'Global chip shortages highlighted supply-chain concentration across lithography, wafers, and assembly testing.',
+    key_perspectives: [
+      'Foundry Case: Strategic insulation for automotive MCUs, power electronics, telecom radios, and defense hardware using mature nodes (28nm+).',
+      'Design & OSAT Pragmatism: Lower capital barrier in RTL verification, analog mixed-signal design, and advanced packaging while ecosystem matures.',
+      'Water, Power & Yield Reality: Fabs demand uninterrupted ultra-pure water, zero-dip power grids, and multi-year yield learning curves.'
+    ],
+    expected_points: [
+      'Mature node industrial demand vs leading-edge consumer SoCs',
+      'Importance of ATP/OSAT and chemical/wafer ecosystem',
+      'Academia-industry VLSI and embedded firmware talent pipeline'
     ]
   }
 ];

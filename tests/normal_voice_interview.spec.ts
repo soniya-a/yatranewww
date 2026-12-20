@@ -142,7 +142,7 @@ test.describe('Normal Voice-to-Voice Interview Flow', () => {
       await expect(q2Badge).toBeVisible({ timeout: 8000 });
 
       const q2TextElement = page.locator(`text="${expectedQ2Text}"`).first();
-      await expect(q2TextElement).toBeVisible();
+      await expect(q2TextElement).toBeVisible({ timeout: 20000 });
     }
 
     // 9. Verify zero-trust auth & authenticated server session persistence

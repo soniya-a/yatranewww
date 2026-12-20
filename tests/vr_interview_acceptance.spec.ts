@@ -283,13 +283,16 @@ test.describe('VR Interview Acceptance Suite', () => {
     const deskGroup = page.locator('#executive-desk');
     await expect(deskGroup).toBeAttached();
 
-    // 5. Replaced candidate-hands placeholder: verify current seated rig cursor, controllers & in-world console
+    // 5. Original clean room preserved: center blocking console & center aptitude slab REMOVED; gaze cursor, WebXR controllers & subtle off-center headset dock attached
     const gazeCursor = page.locator('#vr-gaze-cursor');
     await expect(gazeCursor).toBeAttached();
-    const inWorldConsole = page.locator('#vr-inworld-controls');
-    await expect(inWorldConsole).toBeAttached();
+    await expect(page.locator('#vr-inworld-controls')).toHaveCount(0);
+    await expect(page.locator('#vr-aptitude-panel')).toHaveCount(0);
+    await expect(page.locator('#vr-headset-side-dock')).toBeAttached();
     await expect(page.locator('#vr-controller-right')).toBeAttached();
     await expect(page.locator('#vr-controller-left')).toBeAttached();
+    await expect(page.locator('button:has-text("Enter AR")')).toHaveCount(0);
+    await expect(page.locator('text=Camera Zoom')).toHaveCount(0);
   });
 
   test('6. Fallback: Desktop 3D remains fully interactive without WebXR or microphone', async ({ page }) => {
@@ -317,7 +320,7 @@ test.describe('VR Interview Acceptance Suite', () => {
     await expect(exitBtn).toBeVisible();
   });
 
-  test('7. Headset WebXR: Feature detection handles absence of physical VR device gracefully', async ({ page }) => {
+  test('7. Headset VR & Cardboard: Single Enter VR Headset button handles orientation permission, Cardboard stereo fallback & clean exit', async ({ page }) => {
     await page.goto('/interview?company=Google&role=Software%20Engineer&vr=true');
     await page.waitForLoadState('domcontentloaded');
 
@@ -326,22 +329,20 @@ test.describe('VR Interview Acceptance Suite', () => {
     await startModalBtn.click();
     await expect(startModalBtn).toBeHidden({ timeout: 10000 });
 
-    // Click Settings -> Enter VR
-    const settingsBtn = page.locator('button:has-text("Settings")').first();
-    await expect(settingsBtn).toBeVisible({ timeout: 10000 });
-    await settingsBtn.click();
-
-    const enterVRBtn = page.locator('button:has-text("Enter VR")').first();
+    // Verify single Enter VR Headset button exists (no Settings Zoom / Enter AR clutter)
+    await expect(page.locator('button:has-text("Enter AR")')).toHaveCount(0);
+    const enterVRBtn = page.getByTestId('enter-vr-button');
     await expect(enterVRBtn).toBeVisible({ timeout: 10000 });
     await enterVRBtn.click();
 
-    // Verify graceful handling: in environment without OpenXR runtime, actionable message is shown or scene stays interactive
-    const errorMessage = page.locator('text=/WebXR is not supported|continue in the 3D desktop room/i').first();
-    // In headless Chrome navigator.xr is typically undefined or mock-free, so the fallback message appears
-    if (await errorMessage.isVisible()) {
-      console.log('[Test] Graceful WebXR fallback verified: Desktop 3D room remains active');
-    }
-    // Scene remains attached and undamaged
+    // Verify headset overlay activates cleanly and exits cleanly without damaging a-scene
+    const cardboardOverlay = page.getByTestId('cardboard-stereo-overlay');
+    await expect(cardboardOverlay).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('a-scene')).toBeAttached();
+
+    await page.getByTestId('exit-headset-button').click();
+    await expect(cardboardOverlay).toBeHidden({ timeout: 5000 });
+    await expect(page.getByTestId('enter-vr-button')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('a-scene')).toBeAttached();
   });
 });

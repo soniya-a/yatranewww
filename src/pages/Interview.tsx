@@ -1,16 +1,16 @@
 // @ts-nocheck
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Mic, MicOff, Video, VideoOff, Clock, Send, Loader2, Award, ClipboardCheck, Sparkles, Check, CheckCircle, ChevronRight, BookOpen, AlertCircle, Sun, Volume2, ZoomIn, ZoomOut, Smartphone, Layers, Radio, Maximize2, Minimize2, Shield, RotateCcw, Code } from 'lucide-react';
+import { ArrowLeft, Mic, MicOff, Video, VideoOff, Clock, Send, Loader2, Award, ClipboardCheck, Sparkles, Check, CheckCircle, ChevronRight, BookOpen, AlertCircle, Sun, Volume2, Smartphone, Layers, Radio, Maximize2, Minimize2, Shield, RotateCcw, Code } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { supabase } from '../lib/supabase';
 import { getAuthToken } from '../lib/auth';
 import { VRScene } from "../components/VRScene";
 import { GeminiLiveClient } from '../lib/geminiLiveClient';
-import { 
-  retrieveActiveInterviewContext, 
-  persistActiveInterviewContext, 
-  purgeLegacyUnscopedKeys 
+import {
+  retrieveActiveInterviewContext,
+  persistActiveInterviewContext,
+  purgeLegacyUnscopedKeys
 } from '../lib/interview/interviewContext';
 import { InterviewHeader } from '../components/interview/InterviewHeader';
 import { AIInterviewerCard } from '../components/interview/AIInterviewerCard';
@@ -146,7 +146,7 @@ const INTERVIEW_MODES = [
       officeMurmurPitch: 1.1,
       wallTextureColor: "#fafaf9",
       floorColor: "#d6d3d1",
-      deskColor: "#451a03" 
+      deskColor: "#451a03"
     },
     mentorTip: "Always frame your answers with the STAR method and anchor to Amazon's 16 Leadership Principles.",
     pastScore: 74,
@@ -390,14 +390,14 @@ export default function Interview() {
       if (!AudioContextClass) return;
       const ctx = audioContextRef.current || new AudioContextClass();
       if (!audioContextRef.current) audioContextRef.current = ctx;
-      
+
       if (ctx.state === 'suspended') {
         ctx.resume();
       }
-      
+
       const osc = ctx.createOscillator();
       const gainNode = ctx.createGain();
-      
+
       let pannerNode;
       if (ctx.createStereoPanner) {
         pannerNode = ctx.createStereoPanner();
@@ -405,10 +405,10 @@ export default function Interview() {
       } else {
         pannerNode = ctx.createGain();
       }
-      
+
       osc.type = type === 'sine-long' ? 'sine' : type;
       osc.frequency.setValueAtTime(frequency, ctx.currentTime);
-      
+
       if (type === 'sine-long') {
         gainNode.gain.setValueAtTime(0.001, ctx.currentTime);
         gainNode.gain.linearRampToValueAtTime(0.06, ctx.currentTime + 0.1);
@@ -418,11 +418,11 @@ export default function Interview() {
         gainNode.gain.linearRampToValueAtTime(0.04, ctx.currentTime + 0.05);
         gainNode.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
       }
-      
+
       osc.connect(gainNode);
       gainNode.connect(pannerNode);
       pannerNode.connect(ctx.destination);
-      
+
       osc.start();
       osc.stop(ctx.currentTime + (type === 'sine-long' ? 1.5 : 0.5));
     } catch (err) {
@@ -436,7 +436,7 @@ export default function Interview() {
       if (!AudioContextClass) return;
       const ctx = audioContextRef.current || new AudioContextClass();
       if (!audioContextRef.current) audioContextRef.current = ctx;
-      
+
       if (ctx.state === 'suspended') {
         ctx.resume();
       }
@@ -448,32 +448,32 @@ export default function Interview() {
       }
 
       const now = ctx.currentTime;
-      
+
       const osc1 = ctx.createOscillator();
       const gain1 = ctx.createGain();
       osc1.frequency.setValueAtTime(554.37, now); // C#5
       gain1.gain.setValueAtTime(0.001, now);
       gain1.gain.linearRampToValueAtTime(0.05, now + 0.1);
       gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
-      
+
       const osc2 = ctx.createOscillator();
       const gain2 = ctx.createGain();
       osc2.frequency.setValueAtTime(440, now + 0.25); // A4
       gain2.gain.setValueAtTime(0.001, now + 0.25);
       gain2.gain.linearRampToValueAtTime(0.05, now + 0.35);
       gain2.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
-      
+
       osc1.connect(gain1);
       gain1.connect(panner);
-      
+
       osc2.connect(gain2);
       gain2.connect(panner);
-      
+
       panner.connect(ctx.destination);
-      
+
       osc1.start(now);
       osc1.stop(now + 1.0);
-      
+
       osc2.start(now + 0.25);
       osc2.stop(now + 1.5);
     } catch (e) {
@@ -488,24 +488,24 @@ export default function Interview() {
       const ctx = audioContextRef.current || new AudioContextClass();
       if (!audioContextRef.current) audioContextRef.current = ctx;
       if (ctx.state === 'suspended') ctx.resume();
-      
+
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      
+
       osc.type = 'triangle';
       const freq = 1200 + Math.random() * 400;
       osc.frequency.setValueAtTime(freq, now);
-      
+
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.linearRampToValueAtTime(0.008, now + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-      
+
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
       osc.stop(now + 0.1);
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const updateMentorAdvice = (text: string) => {
@@ -522,7 +522,7 @@ export default function Interview() {
   const [isListeningSTT, setIsListeningSTT] = useState(false);
   const [currentRoundIndex, setCurrentRoundIndex] = useState(0);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  
+
   // Custom entrance variables for corporate boardroom walk-in
   const [entranceState, setEntranceState] = useState<'unstarted' | 'door-opening' | 'walking' | 'seated'>('seated');
   const [doorRotationY, setDoorRotationY] = useState(0); // 0 = closed, -90 = open
@@ -534,7 +534,7 @@ export default function Interview() {
   const [codeExecutionResults, setCodeExecutionResults] = useState<Record<string, any>>({});
   const [assessmentError, setAssessmentError] = useState<string | null>(null);
   const [activeReportId, setActiveReportId] = useState<string>('');
-  
+
   const [isMicOn, setIsMicOn] = useState(false);
   const isMicOnRef = useRef(false);
   const [liveInterimTranscript, setLiveInterimTranscript] = useState('');
@@ -574,13 +574,19 @@ export default function Interview() {
     webxrImmersiveVR: 'checking' as 'checking' | 'supported' | 'unsupported'
   });
 
-  // Mobile Responsive VR & WebXR Mode State
+  // Mobile Responsive VR, Cardboard Stereoscopic Headset & WebXR Mode State
   const vrRootRef = useRef<HTMLDivElement | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerWidth < 1024 : false);
   const [isPortrait, setIsPortrait] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false);
   const [isFullscreenMobile, setIsFullscreenMobile] = useState<boolean>(false);
+  const [isCardboardStereo, setIsCardboardStereo] = useState<boolean>(false);
   const [isWebXRImmersed, setIsWebXRImmersed] = useState<boolean>(false);
+  const [lensDistortionEnabled, setLensDistortionEnabled] = useState<boolean>(false);
+  const [connectedGamepadName, setConnectedGamepadName] = useState<string | null>(null);
+  const [stereoRuntimeStatus, setStereoRuntimeStatus] = useState<{ active: boolean; eyeSep?: number; reason?: string }>({ active: false });
   const vrHeadsetUsedRef = useRef<boolean>(false);
+  const wasNativeFullscreenRef = useRef<boolean>(false);
+  const isHeadsetImmersed = Boolean(isWebXRImmersed || isCardboardStereo);
   const monitoringStartMsRef = useRef<number | null>(null);
   const monitoredDurationAccumRef = useRef<number>(0);
 
@@ -654,8 +660,8 @@ export default function Interview() {
       micProbeCleanupRef.current = () => {
         closed = true;
         cancelAnimationFrame(raf);
-        try { source.disconnect(); } catch {}
-        try { ctx.close(); } catch {}
+        try { source.disconnect(); } catch { }
+        try { ctx.close(); } catch { }
         stream.getTracks().forEach(t => t.stop());
       };
     } catch {
@@ -667,11 +673,11 @@ export default function Interview() {
   useEffect(() => {
     if (videoRef.current && activeStream) {
       videoRef.current.srcObject = activeStream;
-      videoRef.current.play?.().catch(() => {});
+      videoRef.current.play?.().catch(() => { });
     }
     if (previewVideoRef.current && activeStream) {
       previewVideoRef.current.srcObject = activeStream;
-      previewVideoRef.current.play?.().catch(() => {});
+      previewVideoRef.current.play?.().catch(() => { });
     }
   }, [isVRActive, activeStream, showPreInterviewModal, isCameraOn]);
 
@@ -726,11 +732,11 @@ export default function Interview() {
       setMonitoringMode('monitored');
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        videoRef.current.play?.().catch(() => {});
+        videoRef.current.play?.().catch(() => { });
       }
       if (previewVideoRef.current) {
         previewVideoRef.current.srcObject = stream;
-        previewVideoRef.current.play?.().catch(() => {});
+        previewVideoRef.current.play?.().catch(() => { });
       }
       await behaviorObserverRef.current?.initialize();
     } catch (err) {
@@ -894,7 +900,7 @@ export default function Interview() {
       try {
         const canvas = document.createElement('canvas');
         webgl = Boolean(window.WebGLRenderingContext && (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')));
-      } catch {}
+      } catch { }
 
       let xrSupported: 'supported' | 'unsupported' = 'unsupported';
       try {
@@ -932,8 +938,15 @@ export default function Interview() {
       setIsPortrait(h > w);
     };
     const handleFsChange = () => {
-      if (!document.fullscreenElement) {
+      if (document.fullscreenElement) {
+        wasNativeFullscreenRef.current = true;
+      } else {
         setIsFullscreenMobile(false);
+        if (wasNativeFullscreenRef.current) {
+          wasNativeFullscreenRef.current = false;
+          setIsCardboardStereo(false);
+          behaviorObserverRef.current?.setPausedForVR(false);
+        }
       }
     };
     syncViewport();
@@ -1072,26 +1085,31 @@ export default function Interview() {
     }
   };
 
-  const handleZoomIn = () => {
-    setCameraZ((prev) => Math.max(-1.0, prev - 0.4));
-    playSpatialAudioPing(0.65, 700, 'sine');
-  };
-
-  const handleZoomOut = () => {
-    setCameraZ((prev) => Math.min(4.5, prev + 0.4));
-    playSpatialAudioPing(0.65, 500, 'sine');
-  };
-
-  const handleResetZoom = () => {
-    setCameraZ(1.5);
-    playSpatialAudioPing(0.65, 600, 'sine');
-  };
-
-  const vrPresentationMode: 'desktop_3d' | 'mobile_landscape_3d' | 'webxr_immersive' = isWebXRImmersed
+  const vrPresentationMode: 'desktop_3d' | 'mobile_landscape_3d' | 'cardboard_stereo' | 'webxr_immersive' = isWebXRImmersed
     ? 'webxr_immersive'
-    : (isMobileViewport || isFullscreenMobile)
-      ? 'mobile_landscape_3d'
-      : 'desktop_3d';
+    : isCardboardStereo
+      ? 'cardboard_stereo'
+      : (isMobileViewport || isFullscreenMobile)
+        ? 'mobile_landscape_3d'
+        : 'desktop_3d';
+
+  const requestDeviceMotionPermissions = async (): Promise<'granted' | 'denied' | 'not_required'> => {
+    let status: 'granted' | 'denied' | 'not_required' = 'not_required';
+    try {
+      const DOE: any = typeof window !== 'undefined' ? (window as any).DeviceOrientationEvent : null;
+      if (DOE && typeof DOE.requestPermission === 'function') {
+        const res = await DOE.requestPermission();
+        status = res === 'granted' ? 'granted' : 'denied';
+      }
+      const DME: any = typeof window !== 'undefined' ? (window as any).DeviceMotionEvent : null;
+      if (DME && typeof DME.requestPermission === 'function') {
+        await DME.requestPermission().catch(() => {});
+      }
+    } catch {
+      status = 'denied';
+    }
+    return status;
+  };
 
   const enterFullscreenMobile3D = async () => {
     setIsFullscreenMobile(true);
@@ -1099,40 +1117,53 @@ export default function Interview() {
       if (vrRootRef.current && typeof vrRootRef.current.requestFullscreen === 'function') {
         await vrRootRef.current.requestFullscreen();
       }
-    } catch {}
+    } catch { }
     try {
       const ori: any = screen.orientation;
       if (ori && typeof ori.lock === 'function') {
         await ori.lock('landscape');
       }
-    } catch {}
+    } catch { }
   };
 
   const exitVRMode = async () => {
     const sceneEl = document.querySelector('a-scene') as any;
+    const wasCardboard = isCardboardStereo;
     try {
       if (isWebXRImmersed && sceneEl && typeof sceneEl.exitVR === 'function') {
         await sceneEl.exitVR();
       }
-    } catch {}
+    } catch { }
     try {
       if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
         await document.exitFullscreen();
       }
-    } catch {}
+    } catch { }
     try {
       const ori: any = screen.orientation;
       if (ori && typeof ori.unlock === 'function') {
         ori.unlock();
       }
-    } catch {}
+    } catch { }
     setIsWebXRImmersed(false);
+    setIsCardboardStereo(false);
     setIsFullscreenMobile(false);
     behaviorObserverRef.current?.setPausedForVR(false);
+    if (wasCardboard) {
+      setBehaviorLogs(prev => [
+        ...prev,
+        { timestamp: Date.now(), marker: 'VR_IMMERSION_ENDED', confidence: 1.0, details: 'Exited smartphone stereoscopic headset session' }
+      ]);
+    }
   };
 
   const enterVRMode = async () => {
     const sceneEl = document.querySelector('a-scene') as any;
+    const motionPerm = await requestDeviceMotionPermissions();
+    if (motionPerm === 'denied') {
+      setErrorMessage('Device orientation sensor permission was denied. Head tracking will use touch or Bluetooth controller instead.');
+    }
+
     let supported = false;
     try {
       const xr = (navigator as any).xr;
@@ -1145,61 +1176,36 @@ export default function Interview() {
 
     setBrowserCaps(prev => ({ ...prev, webxrImmersiveVR: supported ? 'supported' : 'unsupported' }));
 
-    if (!supported) {
-      setErrorMessage('WebXR immersive headset mode is not supported on this browser/device. Switched to Fullscreen 3D Fallback (non-stereoscopic).');
-      await enterFullscreenMobile3D();
-      return;
-    }
-
-    if (sceneEl && typeof sceneEl.enterVR === 'function') {
+    if (supported && sceneEl && typeof sceneEl.enterVR === 'function') {
       try {
         await sceneEl.enterVR();
         playSpatialAudioPing(0.85, 880, 'sine');
+        return;
       } catch (e) {
-        console.warn("VR entry failure:", e);
-        setErrorMessage('Unable to launch stereoscopic WebXR session. Switched to Fullscreen 3D Fallback (non-stereoscopic).');
-        await enterFullscreenMobile3D();
+        console.warn("WebXR entry unavailable, starting Cardboard stereo mode:", e);
       }
     }
+
+    // Smartphone Cardboard Stereoscopic VR Mode (genuine left/right StereoCamera split-screen + fullscreen landscape)
+    await enterFullscreenMobile3D();
+    vrHeadsetUsedRef.current = true;
+    behaviorObserverRef.current?.setPausedForVR(true);
+    setBehaviorLogs(prev => [
+      ...prev,
+      { timestamp: Date.now(), marker: 'VR_IMMERSION_STARTED', confidence: 1.0, details: 'Entered smartphone Cardboard stereoscopic headset session (front camera occluded)' }
+    ]);
+    setIsCardboardStereo(true);
+    playSpatialAudioPing(0.85, 880, 'sine');
   };
 
-  const enterARMode = () => {
-    const sceneEl = document.querySelector('a-scene');
-    if (sceneEl) {
-      try {
-        const webxrSystem = (sceneEl as any).systems && (sceneEl as any).systems.webxr;
-        if (webxrSystem) {
-           if (!webxrSystem.sessionConfiguration) webxrSystem.sessionConfiguration = {};
-           if (!webxrSystem.sessionConfiguration.optionalFeatures) webxrSystem.sessionConfiguration.optionalFeatures = [];
-           if (!webxrSystem.sessionConfiguration.optionalFeatures.includes('dom-overlay')) {
-             webxrSystem.sessionConfiguration.optionalFeatures.push('dom-overlay');
-           }
-           if (!webxrSystem.sessionConfiguration.optionalFeatures.includes('hit-test')) {
-             webxrSystem.sessionConfiguration.optionalFeatures.push('hit-test');
-           }
-           webxrSystem.sessionConfiguration.domOverlay = { root: document.getElementById('vr-ui-overlay') };
-        }
-        
-        if (typeof (sceneEl as any).enterAR === 'function') {
-          (sceneEl as any).enterAR();
-        } else {
-          (sceneEl as any).enterVR(true);
-        }
-        playSpatialAudioPing(0.85, 980, 'sine');
-      } catch (e) {
-        console.warn("AR entry failure:", e);
-      }
-    }
-  };
-  
   const [isGenerating, setIsGenerating] = useState(false);
   const [aiSpeech, setAiSpeech] = useState("Establishing secure audio connection with our interviewer avatar...");
   const pendingAiSpeech = useRef<string | null>(null);
   const [inputText, setInputText] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  
+
   // Unified chronological log of interview transcripts
-  const [chatHistory, setChatHistory] = useState<{role: string, text: string}[]>([]);
+  const [chatHistory, setChatHistory] = useState<{ role: string, text: string }[]>([]);
 
   // Web Audio ambient synthesizer states for realistic corporate room acoustic background
   const [isAmbientPlaying, setIsAmbientPlaying] = useState(false);
@@ -1210,7 +1216,7 @@ export default function Interview() {
   const toggleAmbientSound = () => {
     if (isAmbientPlaying) {
       synthNodesRef.current.forEach(node => {
-        try { node.stop(); } catch(e) {}
+        try { node.stop(); } catch (e) { }
       });
       synthNodesRef.current = [];
       setIsAmbientPlaying(false);
@@ -1292,10 +1298,10 @@ export default function Interview() {
   useEffect(() => {
     return () => {
       synthNodesRef.current.forEach(node => {
-        try { node.stop(); } catch(e) {}
+        try { node.stop(); } catch (e) { }
       });
       if (audioContextRef.current) {
-        try { audioContextRef.current.close(); } catch(e) {}
+        try { audioContextRef.current.close(); } catch (e) { }
       }
     };
   }, []);
@@ -1303,7 +1309,6 @@ export default function Interview() {
   // Synchronized interviewer avatar states
   const [avatarState, setAvatarState] = useState<'listening' | 'thinking' | 'speaking' | 'idle' | 'concerned'>('idle');
   const [isTranscriptOpen, setIsTranscriptOpen] = useState(true);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [secondsWaiting, setSecondsWaiting] = useState(0);
 
@@ -1317,11 +1322,11 @@ export default function Interview() {
     if (isSpeaking || loadingQuestions || isGenerating || (questions.length > 0 && currentQuestionIndex >= questions.length)) {
       return;
     }
-    
+
     const interval = setInterval(() => {
       setSecondsWaiting(prev => prev + 1);
     }, 1000);
-    
+
     return () => clearInterval(interval);
   }, [isSpeaking, loadingQuestions, isGenerating, currentQuestionIndex]);
 
@@ -1522,7 +1527,7 @@ export default function Interview() {
       if (isMicOnRef.current && !isSpeakingRef.current) {
         window.setTimeout(() => {
           if (isMicOnRef.current && !isSpeakingRef.current && !candidateRecognitionActiveRef.current) {
-            try { recognition.start(); } catch (_) {}
+            try { recognition.start(); } catch (_) { }
           }
         }, 250);
       }
@@ -1531,7 +1536,7 @@ export default function Interview() {
     candidateRecognitionRef.current = recognition;
     return () => {
       recognition.onend = null;
-      try { recognition.abort(); } catch (_) {}
+      try { recognition.abort(); } catch (_) { }
       candidateRecognitionRef.current = null;
     };
   }, []);
@@ -1542,9 +1547,9 @@ export default function Interview() {
     if (isMicOn && !isSpeaking) {
       try {
         if (!candidateRecognitionActiveRef.current) recognition.start();
-      } catch (_) {}
+      } catch (_) { }
     } else {
-      try { recognition.stop(); } catch (_) {}
+      try { recognition.stop(); } catch (_) { }
       setIsListeningSTT(false);
     }
   }, [isMicOn, isSpeaking]);
@@ -1558,7 +1563,7 @@ export default function Interview() {
   ) => {
     const currentSetId = activeSetId;
     const currentSessId = sessionId || `SES_${Date.now()}`;
-    
+
     const currentMonitoredMs = monitoredDurationAccumRef.current +
       (monitoringStartMsRef.current !== null ? Math.max(0, Date.now() - monitoringStartMsRef.current) : 0);
 
@@ -1740,7 +1745,7 @@ export default function Interview() {
               if (parsed.question_set_id === targetSetId) {
                 existingSession = parsed;
               }
-            } catch (e) {}
+            } catch (e) { }
           }
         }
 
@@ -1796,17 +1801,37 @@ export default function Interview() {
             if (foundIdx !== -1) restoredIndex = foundIdx;
           }
 
-          if (existingSession.is_completed) {
-            restoredIndex = loadedQuestions.length;
-          }
+            if (existingSession.is_completed) {
+              restoredIndex = loadedQuestions.length;
+            }
 
-          setCurrentQuestionIndex(restoredIndex);
+            setCurrentQuestionIndex(restoredIndex);
 
-          if (loadedQuestions[restoredIndex]) {
-            const currentQ = loadedQuestions[restoredIndex];
-            const qText = currentQ.question_text || currentQ.question;
-            setAiSpeech(qText);
-          }
+            if (restoredIndex >= loadedQuestions.length) {
+              const completeText = `[Interview Completed] All ${loadedQuestions.length} questions completed. Click 'Report' to view your evaluation.`;
+              setAiSpeech(completeText);
+              setChatHistory(prev => [
+                ...prev,
+                { role: 'ai', text: completeText }
+              ]);
+            } else if (loadedQuestions[restoredIndex]) {
+              const currentQ = loadedQuestions[restoredIndex];
+              const qKey = currentQ.question_id || `Q${String(restoredIndex + 1).padStart(3, '0')}`;
+              const qText = currentQ.question_text || currentQ.question;
+              setAiSpeech(qText);
+              if (Object.keys(restoredAnswers).length > 0 || Object.keys(restoredCodeAnswers).length > 0) {
+                setChatHistory(prev => {
+                  const lastEntry = prev[prev.length - 1];
+                  if (lastEntry && lastEntry.question_id === qKey && lastEntry.role === 'ai') {
+                    return prev;
+                  }
+                  return [
+                    ...prev,
+                    { role: 'ai', text: `[${currentQ.round_name || currentQ.round || 'Interview'} - ${qKey}] ${qText}`, question_id: qKey }
+                  ];
+                });
+              }
+            }
         } else {
           // Initialize fresh interview session scoped to this question set
           const newSessionId = `SES_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -1910,36 +1935,36 @@ export default function Interview() {
   // Entrance Sequence Orchestration Timers
   const startEntranceSequence = () => {
     if (entranceState !== 'unstarted') return;
-    
+
     // Play a realistic steel elevator bell chime from left hallway foyer!
     playElevatorChime();
-    
+
     // Play warm airflow ventilation click sound hum
     if (!isAmbientPlaying) {
       toggleAmbientSound();
     }
-    
+
     setEntranceState('door-opening');
     setDoorRotationY(-95); // open wide on left corner hinge
-    
+
     // Step 2: Candidates walk into the doorway frame
     setTimeout(() => {
       setEntranceState('walking');
       setCameraRigPos({ x: -3.8, y: 0, z: 2.5 });
-      
+
       // Play a spatial audio sweep cue
       playSpatialAudioPing(0.0, 523.25, 'sine');
-      
+
       // Avatar welcomes Candidate using intelligent mode memory
       const introGreetingStr = `Welcome to the ${targetCompany} executive VR boardroom. ${recapMessage} Please come on in, pull up a chair, and make yourself comfortable.`;
       speakText(introGreetingStr);
     }, 2000);
-    
+
     // Step 3: Candidate advances gracefully to the executive desk candidate seat
     setTimeout(() => {
       setCameraRigPos({ x: 0, y: 0, z: 1.45 });
     }, 4500);
-    
+
     // Step 4: Settle camera seating, start the interactive rounds of questions
     setTimeout(() => {
       setEntranceState('seated');
@@ -1986,14 +2011,14 @@ export default function Interview() {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(text);
         const voices = window.speechSynthesis.getVoices();
-        const maleVoice = voices.find(v => 
-          v.lang.startsWith('en') && 
-          (v.name.toLowerCase().includes('david') || 
-           v.name.toLowerCase().includes('male') || 
-           v.name.toLowerCase().includes('george') || 
-           v.name.toLowerCase().includes('james') ||
-           v.name.toLowerCase().includes('guy') ||
-           v.name.toLowerCase().includes('mark'))
+        const maleVoice = voices.find(v =>
+          v.lang.startsWith('en') &&
+          (v.name.toLowerCase().includes('david') ||
+            v.name.toLowerCase().includes('male') ||
+            v.name.toLowerCase().includes('george') ||
+            v.name.toLowerCase().includes('james') ||
+            v.name.toLowerCase().includes('guy') ||
+            v.name.toLowerCase().includes('mark'))
         ) || voices.find(v => v.lang.startsWith('en'));
         if (maleVoice) utterance.voice = maleVoice;
         utterance.pitch = 0.92; // Authoritative executive male tone
@@ -2194,7 +2219,7 @@ export default function Interview() {
             effectiveCodeExec = { ...cachedSess.code_execution_results, ...effectiveCodeExec };
           }
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // Build complete transcript if chatHistory is empty (e.g. after page reload)
@@ -2256,7 +2281,7 @@ export default function Interview() {
         currentQuestionIndex,
         effectiveAnswers,
         true
-      ).catch(() => {});
+      ).catch(() => { });
 
       const token = await getAuthToken();
 
@@ -2272,7 +2297,7 @@ export default function Interview() {
         monitoringMode === 'disabled'
           ? 0
           : monitoredDurationAccumRef.current +
-            (monitoringStartMsRef.current !== null ? Math.max(0, Date.now() - monitoringStartMsRef.current) : 0);
+          (monitoringStartMsRef.current !== null ? Math.max(0, Date.now() - monitoringStartMsRef.current) : 0);
 
       const unavailableReason =
         monitoringMode === 'disabled'
@@ -2332,7 +2357,7 @@ export default function Interview() {
         try {
           const errJson = await res.json();
           if (errJson?.error) errDetail = errJson.error;
-        } catch (_) {}
+        } catch (_) { }
         throw new Error(errDetail);
       }
 
@@ -2564,7 +2589,7 @@ export default function Interview() {
     >
       <div id="vr-ui-overlay" className="absolute inset-0 pointer-events-none z-40">
         {errorMessage && interviewState === 'READY' && (
-          <div className="fixed top-24 sm:top-16 left-3 max-w-[260px] sm:max-w-sm px-3 py-1.5 rounded-lg bg-amber-950/95 border border-amber-700/70 text-amber-100 text-[10px] sm:text-xs text-left shadow-lg pointer-events-auto flex items-start justify-between gap-2 z-50">
+          <div className="fixed top-24 sm:top-20 left-1/2 -translate-x-1/2 max-w-[92vw] sm:max-w-xl px-3.5 py-2 rounded-lg bg-amber-950/95 border border-amber-700/70 text-amber-100 text-[11px] sm:text-xs text-center shadow-lg pointer-events-auto flex items-center gap-2 z-50">
             <span>{errorMessage}</span>
             <button
               type="button"
@@ -2576,64 +2601,64 @@ export default function Interview() {
           </div>
         )}
 
-        {/* Mobile Portrait Orientation Notice (VR 3D Room works best in landscape) */}
-        {isVRActive && isMobileViewport && isPortrait && !showPreInterviewModal && !gradeResult && (
+        {/* Mobile Portrait Orientation Notice (Hidden once inside stereo headset immersion) */}
+        {isVRActive && !isHeadsetImmersed && isMobileViewport && isPortrait && !showPreInterviewModal && !gradeResult && (
           <div className="pointer-events-auto fixed top-14 inset-x-3 z-40 bg-zinc-950/90 border border-cyan-500/50 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-cyan-100 shadow-xl backdrop-blur-md">
             <span className="font-medium leading-tight">
-              Landscape view recommended for 3D VR room. Rotate phone or enter fullscreen.
+              Landscape view recommended for 3D VR room. Rotate phone or enter VR headset.
             </span>
             {!isFullscreenMobile && (
               <button
                 type="button"
-                onClick={enterFullscreenMobile3D}
+                onClick={enterVRMode}
                 className="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500 text-zinc-950 font-bold text-[10px] uppercase cursor-pointer"
               >
-                Fullscreen
+                Enter Headset
               </button>
             )}
           </div>
         )}
-      
-      {entranceState === 'unstarted' && (
-        <div className="absolute inset-0 bg-[#09090b]/98 z-50 flex items-center justify-center p-6 text-white overflow-hidden pointer-events-auto">
-          {/* Background patterns */}
-          <div className="absolute -top-40 -right-40 w-96 h-96 rounded-full bg-cyan-500/10 blur-[120px]" />
-          <div className="absolute -bottom-40 -left-40 w-96 h-96 rounded-full bg-blue-500/10 blur-[120px]" />
-          
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="w-full max-w-lg p-8 bg-zinc-900/85 border border-zinc-800 rounded-3xl backdrop-blur-xl shadow-2xl relative space-y-6 text-center"
-          >
-            <div className="w-16 h-16 bg-cyan-950/50 border border-cyan-800/60 rounded-2xl flex items-center justify-center text-cyan-400 mx-auto animate-pulse">
-              <Sparkles className="w-8 h-8" />
-            </div>
-            
-            <div className="space-y-2">
-              <span className="text-[10px] uppercase tracking-widest font-black text-cyan-500 font-mono">Simulators Room 301</span>
-              <h3 className="text-2xl font-black text-zinc-100 uppercase tracking-tight">Executive Boardroom Suite</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed max-w-sm mx-auto">
-                You are about to undergo a professional interview simulation for <span className="text-zinc-200 font-bold">{targetRole}</span> at <span className="text-zinc-200 font-bold">{targetCompany}</span>.
-              </p>
-            </div>
 
-            <div className="p-4 bg-zinc-950/70 border border-zinc-900 rounded-2xl text-left space-y-2.5">
-              <h4 className="text-[10px] text-zinc-300 font-bold uppercase tracking-wider font-mono">Interactive Setup Parameters:</h4>
-              <div className="grid grid-cols-2 gap-3 text-[11px]">
-                <div className="p-2 border border-zinc-800 bg-zinc-900/30 rounded-lg">
-                  <span className="text-zinc-400 block text-[9px] uppercase font-mono font-bold leading-none">Rounds:</span>
-                  <span className="text-zinc-200 font-medium font-sans mt-0.5 block">6 Chronological</span>
-                </div>
-                <div className="p-2 border border-zinc-800 bg-zinc-900/30 rounded-lg">
-                  <span className="text-zinc-400 block text-[9px] uppercase font-mono font-bold leading-none">Voice Engine:</span>
-                  <span className="text-zinc-200 font-medium font-sans mt-0.5 block">Gemini Live</span>
-                </div>
-                <div className="p-2 border border-zinc-800 bg-zinc-900/30 rounded-lg col-span-2">
-                  <span className="text-zinc-400 block text-[9px] uppercase font-mono font-bold leading-none">Primary Skills Match:</span>
-                  <span className="text-cyan-400/90 font-bold font-mono mt-0.5 block truncate">{candidateSkills}</span>
+        {entranceState === 'unstarted' && (
+          <div className="absolute inset-0 bg-[#09090b]/98 z-50 flex items-center justify-center p-6 text-white overflow-hidden pointer-events-auto">
+            {/* Background patterns */}
+            <div className="absolute -top-40 -right-40 w-96 h-96 rounded-full bg-cyan-500/10 blur-[120px]" />
+            <div className="absolute -bottom-40 -left-40 w-96 h-96 rounded-full bg-blue-500/10 blur-[120px]" />
+
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="w-full max-w-lg p-8 bg-zinc-900/85 border border-zinc-800 rounded-3xl backdrop-blur-xl shadow-2xl relative space-y-6 text-center"
+            >
+              <div className="w-16 h-16 bg-cyan-950/50 border border-cyan-800/60 rounded-2xl flex items-center justify-center text-cyan-400 mx-auto animate-pulse">
+                <Sparkles className="w-8 h-8" />
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-[10px] uppercase tracking-widest font-black text-cyan-500 font-mono">Simulators Room 301</span>
+                <h3 className="text-2xl font-black text-zinc-100 uppercase tracking-tight">Executive Boardroom Suite</h3>
+                <p className="text-xs text-zinc-400 leading-relaxed max-w-sm mx-auto">
+                  You are about to undergo a professional interview simulation for <span className="text-zinc-200 font-bold">{targetRole}</span> at <span className="text-zinc-200 font-bold">{targetCompany}</span>.
+                </p>
+              </div>
+
+              <div className="p-4 bg-zinc-950/70 border border-zinc-900 rounded-2xl text-left space-y-2.5">
+                <h4 className="text-[10px] text-zinc-300 font-bold uppercase tracking-wider font-mono">Interactive Setup Parameters:</h4>
+                <div className="grid grid-cols-2 gap-3 text-[11px]">
+                  <div className="p-2 border border-zinc-800 bg-zinc-900/30 rounded-lg">
+                    <span className="text-zinc-400 block text-[9px] uppercase font-mono font-bold leading-none">Rounds:</span>
+                    <span className="text-zinc-200 font-medium font-sans mt-0.5 block">6 Chronological</span>
+                  </div>
+                  <div className="p-2 border border-zinc-800 bg-zinc-900/30 rounded-lg">
+                    <span className="text-zinc-400 block text-[9px] uppercase font-mono font-bold leading-none">Voice Engine:</span>
+                    <span className="text-zinc-200 font-medium font-sans mt-0.5 block">Gemini Live</span>
+                  </div>
+                  <div className="p-2 border border-zinc-800 bg-zinc-900/30 rounded-lg col-span-2">
+                    <span className="text-zinc-400 block text-[9px] uppercase font-mono font-bold leading-none">Primary Skills Match:</span>
+                    <span className="text-cyan-400/90 font-bold font-mono mt-0.5 block truncate">{candidateSkills}</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
             <button
               onClick={startEntranceSequence}
@@ -2645,12 +2670,12 @@ export default function Interview() {
         </div>
       )}
       
-      {/* VR HUD BAR Overlay (rendered in VR mode) */}
-      {isVRActive && (
-        <div className="absolute top-0 inset-x-0 px-3 sm:px-6 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2 flex flex-wrap justify-between items-center gap-2 z-20 pointer-events-none">
+      {/* Restored Original Minimal VR HUD BAR (Hidden cleanly during active Cardboard/WebXR headset immersion) */}
+      {isVRActive && !isHeadsetImmersed && (
+        <div className="absolute top-0 inset-x-0 px-2.5 sm:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1 flex flex-nowrap justify-between items-center gap-1.5 z-20 pointer-events-none">
           
-          {/* Left Side: Exit + Standard Mode + Role + Mode Badge */}
-          <div className="flex gap-1.5 sm:gap-2 items-center flex-wrap">
+          {/* Left Side: Exit + Standard View + Role + Question ID */}
+          <div className="flex gap-1.5 items-center flex-nowrap min-w-0">
             <button
               type="button"
               onClick={() => {
@@ -2658,9 +2683,9 @@ export default function Interview() {
                 if (geminiLiveClient) geminiLiveClient.stopAudio();
                 navigate('/');
               }}
-              className="pointer-events-auto px-2.5 sm:px-3 py-1.5 rounded-lg bg-red-950/80 border border-red-800/80 text-red-200 hover:bg-red-500 hover:text-zinc-950 shadow-md transition-all flex items-center gap-1 font-bold text-[10px] uppercase cursor-pointer"
+              className="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-lg bg-red-950/80 border border-red-800/80 text-red-200 hover:bg-red-500 hover:text-zinc-950 shadow-md transition-all flex items-center gap-1 font-bold text-[9px] uppercase cursor-pointer shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-3 h-3" />
               Exit
             </button>
             <button
@@ -2668,36 +2693,27 @@ export default function Interview() {
               onClick={() => {
                 exitVRMode();
                 setIsVRActive(false);
+                const safeIdx = Math.min(currentQuestionIndex, Math.max(0, questions.length - 1));
                 persistSessionProgress(
-                  questions[currentQuestionIndex]?.question_id || 'Q001',
-                  currentQuestionIndex + 1,
+                  questions[safeIdx]?.question_id || 'Q001',
+                  safeIdx + 1,
                   answers,
-                  false
+                  questions.length > 0 && currentQuestionIndex >= questions.length
                 );
               }}
-              className="pointer-events-auto px-2.5 py-1.5 rounded-lg bg-zinc-900/90 border border-zinc-700 text-zinc-200 hover:border-cyan-400 hover:text-cyan-300 font-mono text-[9px] font-bold uppercase cursor-pointer"
+              className="pointer-events-auto px-2 py-1.5 rounded-lg bg-zinc-900/90 border border-zinc-700 text-zinc-200 hover:border-cyan-400 hover:text-cyan-300 font-mono text-[9px] font-bold uppercase cursor-pointer shrink-0 whitespace-nowrap"
               title="Switch to Normal UI without losing answers or questions"
             >
               Standard View
             </button>
-            <span className="px-2.5 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 backdrop-blur-md text-zinc-300 font-mono text-[9px] font-bold uppercase tracking-wider shadow-xs hidden sm:inline-block">
+            <span className="px-2.5 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 backdrop-blur-md text-zinc-300 font-mono text-[9px] font-bold uppercase tracking-wider shadow-xs hidden lg:inline-block truncate max-w-[220px]">
               {targetCompany} • {targetRole}
             </span>
-            <span className="px-2 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 backdrop-blur-md text-cyan-400 font-mono text-[9px] font-bold shadow-xs">
-              {questions[currentQuestionIndex]?.question_id || `Q${currentQuestionIndex + 1}`}
-            </span>
-            <span
-              data-testid="vr-presentation-mode-badge"
-              className="px-2 py-1.5 rounded-lg bg-zinc-900/90 border border-cyan-500/40 text-cyan-300 font-mono text-[9px] font-bold hidden md:inline-block"
-            >
-              {vrPresentationMode === 'webxr_immersive'
-                ? 'WebXR Stereoscopic VR'
-                : vrPresentationMode === 'mobile_landscape_3d'
-                  ? 'Mobile Fullscreen 3D (Non-Stereoscopic)'
-                  : 'Desktop Interactive 3D'}
+            <span className="px-2 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 backdrop-blur-md text-cyan-400 font-mono text-[9px] font-bold shadow-xs shrink-0">
+              {questions[currentQuestionIndex]?.question_id || (questions.length > 0 && currentQuestionIndex >= questions.length ? 'DONE' : `Q${currentQuestionIndex + 1}`)}
             </span>
             {questions[currentQuestionIndex] && (
-              <span className={`px-2 py-1.5 rounded-lg border backdrop-blur-md font-mono text-[9px] font-bold shadow-xs hidden lg:inline-block ${
+              <span className={`px-2 py-1.5 rounded-lg border backdrop-blur-md font-mono text-[9px] font-bold shadow-xs hidden xl:inline-block shrink-0 ${
                 questions[currentQuestionIndex].category === 'REPORTED'
                   ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300'
                   : questions[currentQuestionIndex].category === 'RESUME_BASED'
@@ -2727,118 +2743,131 @@ export default function Interview() {
               <button
                 type="button"
                 onClick={() => setShowVREvidenceModal(true)}
-                className="pointer-events-auto px-2 py-1.5 rounded-lg bg-zinc-900/90 border border-cyan-500/60 text-cyan-400 hover:bg-cyan-500 hover:text-zinc-950 transition-all font-mono text-[9px] font-bold shadow-xs cursor-pointer flex items-center gap-1"
+                className="pointer-events-auto px-2 py-1.5 rounded-lg bg-zinc-900/90 border border-cyan-500/60 text-cyan-400 hover:bg-cyan-500 hover:text-zinc-950 transition-all font-mono text-[9px] font-bold shadow-xs cursor-pointer flex items-center gap-1 shrink-0"
                 title="View Verified Question Evidence & Sources"
               >
                 <BookOpen className="w-3 h-3" />
-                <span className="hidden sm:inline">Evidence</span>
+                <span className="hidden md:inline">Evidence</span>
               </button>
             )}
           </div>
 
-          {/* Right Side: Timer + Monitoring Pill + Enter VR + Mic + Report + Settings */}
-          <div className="flex gap-1.5 sm:gap-2 flex-wrap items-center">
-            <div className="px-2.5 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 shadow-xs backdrop-blur-md flex items-center gap-1.5 text-zinc-200 pointer-events-auto">
-              <Clock className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="font-mono text-[10px] sm:text-[11px] font-bold leading-none">{formatTime(timeLeft)}</span>
+          {/* Right Side: Timer + Single Enter VR Headset Button + Mic + Report */}
+          <div className="flex gap-1.5 flex-nowrap items-center shrink-0">
+            <div className="px-2 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 shadow-xs backdrop-blur-md flex items-center gap-1 text-zinc-200 pointer-events-auto">
+              <Clock className="w-3 h-3 text-cyan-400" />
+              <span className="font-mono text-[9px] sm:text-[10px] font-bold leading-none">{formatTime(timeLeft)}</span>
             </div>
 
-            {isFullscreenMobile || isWebXRImmersed ? (
-              <button
-                type="button"
-                onClick={exitVRMode}
-                className="pointer-events-auto px-2.5 py-1.5 rounded-lg bg-rose-900/80 border border-rose-500/60 text-rose-100 font-mono text-[9px] font-bold uppercase flex items-center gap-1 cursor-pointer"
-              >
-                <Minimize2 className="w-3 h-3" />
-                Exit Fullscreen
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid="enter-vr-button"
-                onClick={enterVRMode}
-                className="pointer-events-auto px-2.5 sm:px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-black uppercase text-[9px] tracking-wider shadow-sm flex items-center gap-1 cursor-pointer"
-                title={browserCaps.webxrImmersiveVR === 'supported' ? 'Enter WebXR Stereoscopic VR' : 'WebXR unavailable: opens Fullscreen 3D Mobile Fallback'}
-              >
-                <Maximize2 className="w-3 h-3" />
-                Enter VR
-              </button>
-            )}
-            
+            <button
+              type="button"
+              data-testid="enter-vr-button"
+              onClick={enterVRMode}
+              className="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-black uppercase text-[9px] tracking-wider shadow-sm flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              title={browserCaps.webxrImmersiveVR === 'supported' ? 'Enter WebXR Stereoscopic VR' : 'Enter Smartphone Stereoscopic VR Headset'}
+            >
+              <Maximize2 className="w-3 h-3" />
+              Enter VR Headset
+            </button>
+
             <button
               type="button"
               onClick={toggleListen}
-              className={`pointer-events-auto px-2.5 sm:px-3 py-1.5 rounded-lg border backdrop-blur-md flex items-center gap-1 text-[9px] uppercase font-bold tracking-wider transition-all shadow-xs cursor-pointer ${
+              className={`pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-lg border backdrop-blur-md flex items-center gap-1 text-[9px] uppercase font-bold tracking-wider transition-all shadow-xs cursor-pointer ${
                 isMicOn 
                   ? 'bg-cyan-950/80 border-cyan-500 text-cyan-400 font-extrabold' 
                   : 'bg-zinc-900/85 border-zinc-800 text-zinc-400'
               }`}
             >
-              {isMicOn ? <Mic className="w-3.5 h-3.5 text-cyan-400" /> : <MicOff className="w-3.5 h-3.5 text-zinc-400" />}
+              {isMicOn ? <Mic className="w-3 h-3 text-cyan-400" /> : <MicOff className="w-3 h-3 text-zinc-400" />}
               <span className="hidden sm:inline">{isMicOn ? 'MIC ON' : 'MUTED'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleGenerateEvaluationReport}
-              className="pointer-events-auto px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black uppercase text-[9px] tracking-wider transition-all flex items-center gap-1 cursor-pointer shadow-sm"
+              className="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black uppercase text-[9px] tracking-wider transition-all flex items-center gap-1 cursor-pointer shadow-sm"
             >
-              <ClipboardCheck className="w-3.5 h-3.5" />
+              <ClipboardCheck className="w-3 h-3" />
               <span className="hidden sm:inline">Report</span>
             </button>
-            
-            <div className="relative pointer-events-auto">
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(!isSettingsOpen)}
-                className="px-2.5 py-1.5 rounded-lg bg-zinc-900/85 border border-zinc-800/80 hover:bg-zinc-800 transition-all flex items-center gap-1 text-[9px] uppercase font-bold tracking-wider text-zinc-300 shadow-xs cursor-pointer"
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Settings</span>
-              </button>
-              {isSettingsOpen && (
-                <div className="absolute right-0 top-full mt-2 w-64 bg-zinc-900/95 border border-zinc-800 rounded-xl shadow-2xl backdrop-blur-xl p-3 flex flex-col gap-3 text-left z-50">
-                  <div className="space-y-1">
-                    <span className="text-[8px] uppercase font-bold text-zinc-400 font-mono">Camera Zoom</span>
-                    <div className="grid grid-cols-3 gap-1">
-                      <button onClick={handleZoomIn} className="py-1 text-center bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-mono text-[9px] font-bold rounded transition-colors flex justify-center items-center cursor-pointer"><ZoomIn className="w-3 h-3 mr-0.5"/> In</button>
-                      <button onClick={handleZoomOut} className="py-1 text-center bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-mono text-[9px] font-bold rounded transition-colors flex justify-center items-center cursor-pointer"><ZoomOut className="w-3 h-3 mr-0.5"/> Out</button>
-                      <button onClick={handleResetZoom} className="py-1 text-center bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-mono text-[9px] font-bold rounded transition-colors cursor-pointer">Reset</button>
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <span className="text-[8px] uppercase font-bold text-zinc-400 font-mono">VR / AR Mode</span>
-                    <div className="grid grid-cols-2 gap-1">
-                      <button onClick={enterVRMode} className="py-1 text-center bg-zinc-800 hover:bg-zinc-700 text-cyan-400 font-mono text-[9px] font-bold rounded transition-colors cursor-pointer">Enter VR</button>
-                      <button onClick={enterARMode} className="py-1 text-center bg-zinc-800 hover:bg-zinc-700 text-emerald-400 font-mono text-[9px] font-bold rounded transition-colors cursor-pointer">Enter AR</button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
         </div>
       )}
 
-      {/* VR Response Console: Aptitude Options + Code Editor + Speech Pill + Direct Keyboard Input Bar */}
-      {isVRActive && (
-        <>
-          {isCameraOn && !isWebXRImmersed && (
-            <div className="fixed top-14 right-3 sm:top-16 sm:right-4 z-20 rounded-xl overflow-hidden border border-cyan-500/40 shadow-2xl bg-zinc-950/90 w-20 h-14 sm:w-28 sm:h-20 pointer-events-none">
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className="w-full h-full object-cover"
-              />
-              <span className="absolute bottom-0.5 left-1 px-1 rounded bg-black/75 text-[8px] font-mono text-emerald-300">
-                {observerStatus.modelStatus === 'ready' ? `MP:${observerStatus.visibleFaceCount}` : observerStatus.modelStatus}
-              </span>
-            </div>
+      {/* Minimal Cardboard Stereoscopic Headset Optical Dividers & Faint Exit Bar (Active only inside Smartphone Stereo Mode) */}
+      {isVRActive && isCardboardStereo && !isWebXRImmersed && (
+        <div
+          id="vr-cardboard-stereo-overlay"
+          data-testid="cardboard-stereo-overlay"
+          className="fixed inset-0 z-30 pointer-events-none select-none"
+        >
+          {stereoRuntimeStatus.active && (
+            <>
+              {/* Left-Eye & Right-Eye Cardboard Optical Framing Aperture */}
+              <div className="absolute inset-y-0 left-0 w-1/2 pointer-events-none flex items-center justify-center">
+                <div className="w-[94%] h-[92%] rounded-[48px] border border-white/10 shadow-[inset_0_0_48px_rgba(0,0,0,0.68)]" />
+              </div>
+              <div className="absolute inset-y-0 right-0 w-1/2 pointer-events-none flex items-center justify-center">
+                <div className="w-[94%] h-[92%] rounded-[48px] border border-white/10 shadow-[inset_0_0_48px_rgba(0,0,0,0.68)]" />
+              </div>
+              {/* Optical Center Septum */}
+              <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] bg-black/95 pointer-events-none" />
+            </>
           )}
 
-          {showVrCodeModal && questions[currentQuestionIndex]?.requires_coding && (
+          {/* Faint Minimal Center-Top Headset Controls (Never covers faces or center view) */}
+          <div className="absolute top-2 left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-1.5 px-2 py-1 rounded-full bg-zinc-950/65 border border-white/15 backdrop-blur-md opacity-75 hover:opacity-100 transition-opacity">
+            <button
+              type="button"
+              data-testid="exit-headset-button"
+              onClick={exitVRMode}
+              className="px-2.5 py-0.5 rounded-full bg-rose-900/80 hover:bg-rose-700 text-rose-100 font-mono text-[9px] font-bold uppercase flex items-center gap-1 cursor-pointer"
+            >
+              <Minimize2 className="w-2.5 h-2.5" />
+              Exit Headset
+            </button>
+            {stereoRuntimeStatus.active ? (
+              <button
+                type="button"
+                data-testid="toggle-lens-distortion-button"
+                onClick={() => setLensDistortionEnabled(v => !v)}
+                className={`px-2 py-0.5 rounded-full font-mono text-[9px] font-bold uppercase cursor-pointer ${
+                  lensDistortionEnabled ? 'bg-cyan-500/80 text-zinc-950' : 'bg-zinc-800/80 text-zinc-300'
+                }`}
+                title="Toggle Cardboard Barrel Lens Distortion Correction"
+              >
+                Lens {lensDistortionEnabled ? 'ON' : 'OFF'}
+              </button>
+            ) : (
+              <span className="text-[8px] font-mono text-amber-300 px-1.5">
+                {stereoRuntimeStatus.reason ? 'Stereo WebGL Unavailable (2D/Fullscreen Active)' : 'Stereo Check...'}
+              </span>
+            )}
+            {connectedGamepadName && (
+              <span className="text-[8px] font-mono text-emerald-300 px-1 hidden sm:inline">
+                Pad Connected
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* VR Hidden Video Track + Non-Immersed Bottom Response Bar */}
+      {isVRActive && (
+        <>
+          {isCameraOn && (
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              aria-hidden="true"
+              className="fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
+            />
+          )}
+
+          {!isHeadsetImmersed && showVrCodeModal && questions[currentQuestionIndex]?.requires_coding && (
             <div className="fixed inset-x-3 bottom-16 sm:bottom-24 md:left-1/2 md:-translate-x-1/2 md:w-[680px] z-30 bg-zinc-950/95 border border-cyan-500/40 rounded-2xl shadow-2xl p-3 backdrop-blur-xl vr-code-modal-panel flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs text-cyan-300 font-mono font-bold">
                 <span>VR Code &amp; SQL Ground ({questions[currentQuestionIndex]?.coding_language || 'python'})</span>
@@ -2849,11 +2878,12 @@ export default function Interview() {
                       setShowVrCodeModal(false);
                       exitVRMode();
                       setIsVRActive(false);
+                      const safeIdx = Math.min(currentQuestionIndex, Math.max(0, questions.length - 1));
                       persistSessionProgress(
-                        questions[currentQuestionIndex]?.question_id || 'Q001',
-                        currentQuestionIndex + 1,
+                        questions[safeIdx]?.question_id || 'Q001',
+                        safeIdx + 1,
                         answers,
-                        false
+                        questions.length > 0 && currentQuestionIndex >= questions.length
                       );
                     }}
                     className="px-2 py-0.5 rounded bg-indigo-900/80 hover:bg-indigo-700 text-indigo-100 text-[10px] cursor-pointer flex items-center gap-1"
@@ -2900,922 +2930,916 @@ export default function Interview() {
             </div>
           )}
 
-          <div className="absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] inset-x-0 flex flex-col items-center gap-1.5 z-20 px-2 sm:px-4 pointer-events-none">
-            {Array.isArray(questions[currentQuestionIndex]?.aptitude_options) && questions[currentQuestionIndex].aptitude_options.length > 0 && (
-              <div className="w-full max-w-xl grid grid-cols-2 gap-1.5 pointer-events-auto">
-                {questions[currentQuestionIndex].aptitude_options.map((opt: string, optIdx: number) => {
-                  const letter = ['A', 'B', 'C', 'D'][optIdx] || String(optIdx + 1);
-                  const val = `Option ${letter}: ${opt}`;
-                  const isSel = inputText === val;
-                  return (
-                    <button
-                      key={optIdx}
-                      type="button"
-                      onClick={() => {
-                        setInputText(val);
-                        setLiveFinalTranscript(val);
-                      }}
-                      className={`text-left px-2.5 py-1.5 rounded-lg border text-[11px] backdrop-blur-md transition-all cursor-pointer truncate ${
-                        isSel
+          {!isHeadsetImmersed && (
+            <div className="absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] inset-x-0 flex flex-col items-center gap-1.5 z-20 px-2 sm:px-4 pointer-events-none">
+              {Array.isArray(questions[currentQuestionIndex]?.aptitude_options) && questions[currentQuestionIndex].aptitude_options.length > 0 && (
+                <div className="w-full max-w-xl grid grid-cols-2 gap-1.5 pointer-events-auto">
+                  {questions[currentQuestionIndex].aptitude_options.map((opt: string, optIdx: number) => {
+                    const letter = ['A', 'B', 'C', 'D'][optIdx] || String(optIdx + 1);
+                    const val = `Option ${letter}: ${opt}`;
+                    const isSel = inputText === val;
+                    return (
+                      <button
+                        key={optIdx}
+                        type="button"
+                        onClick={() => {
+                          setInputText(val);
+                          setLiveFinalTranscript(val);
+                        }}
+                        className={`text-left px-2.5 py-1.5 rounded-lg border text-[11px] backdrop-blur-md transition-all cursor-pointer truncate ${isSel
                           ? 'bg-cyan-500/30 border-cyan-400 text-cyan-100 font-bold'
                           : 'bg-zinc-950/85 border-zinc-700/80 text-zinc-300 hover:border-cyan-500/60'
-                      }`}
-                    >
-                      <span className="font-mono font-bold text-cyan-400 mr-1.5">{letter}.</span>
-                      {opt}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {chatHistory.length > 0 && (
-              <div className="bg-zinc-950/85 border border-zinc-800/80 backdrop-blur-md rounded-full py-1 px-4 shadow-lg text-center max-w-xl pointer-events-auto">
-                <p className="text-[11px] text-zinc-300 truncate">
-                  <span className={chatHistory[chatHistory.length - 1].role === 'user' ? "text-cyan-400 font-bold" : "text-amber-400 font-bold"}>
-                    {chatHistory[chatHistory.length - 1].role === 'user' ? 'You: ' : 'Mr. Vinodh: '}
-                  </span>
-                  {chatHistory[chatHistory.length - 1].text}
-                </p>
-              </div>
-            )}
-
-            {/* Desktop 3D Answer Input Bar (Usable even when WebXR or microphone is unavailable) */}
-            <div className="w-full max-w-xl bg-zinc-950/90 border border-zinc-800/90 backdrop-blur-md rounded-2xl p-2 shadow-2xl flex items-center gap-2 pointer-events-auto">
-              {assessmentError && (
-                <div className="text-[10px] text-rose-300 bg-rose-950/70 border border-rose-700/70 px-2.5 py-1 rounded-lg max-w-[180px] truncate" title={assessmentError}>
-                  {assessmentError}
+                          }`}
+                      >
+                        <span className="font-mono font-bold text-cyan-400 mr-1.5">{letter}.</span>
+                        {opt}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
-              {questions[currentQuestionIndex]?.requires_coding && (
-                <button
-                  type="button"
-                  onClick={() => setShowVrCodeModal(v => !v)}
-                  className="px-2.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-cyan-300 font-mono text-[11px] font-bold cursor-pointer whitespace-nowrap"
-                >
-                  Code
-                </button>
+
+              {chatHistory.length > 0 && (
+                <div className="bg-zinc-950/85 border border-zinc-800/80 backdrop-blur-md rounded-full py-1 px-4 shadow-lg text-center max-w-xl pointer-events-auto">
+                  <p className="text-[11px] text-zinc-300 truncate">
+                    <span className={chatHistory[chatHistory.length - 1].role === 'user' ? "text-cyan-400 font-bold" : "text-amber-400 font-bold"}>
+                      {chatHistory[chatHistory.length - 1].role === 'user' ? 'You: ' : 'Mr. Vinodh: '}
+                    </span>
+                    {chatHistory[chatHistory.length - 1].text}
+                  </p>
+                </div>
               )}
-              <input
-                type="text"
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && inputText.trim() && !loadingQuestions && !isEvaluatingAnswer) {
-                    handleUserMessage(inputText.trim());
-                  }
-                }}
-                placeholder="Type your answer or speak using the microphone..."
-                className="flex-1 bg-zinc-900/90 border border-zinc-700/80 rounded-xl px-3.5 py-2 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-cyan-500 transition-colors"
-              />
-              <button
-                onClick={() => {
-                  const qId = questions[currentQuestionIndex]?.question_id;
-                  const rawCode = (qId && codeAnswers[qId]) ? codeAnswers[qId].replace(/\/\/\s*Write your code here\.*/gi, '').trim() : '';
-                  const payloadText = inputText.trim() || (rawCode ? `[Code Submission]\n${rawCode}` : '');
-                  if (payloadText) {
-                    handleUserMessage(payloadText);
-                  }
-                }}
-                disabled={(!inputText.trim() && !((questions[currentQuestionIndex]?.question_id && codeAnswers[questions[currentQuestionIndex]?.question_id]) ? codeAnswers[questions[currentQuestionIndex]?.question_id].replace(/\/\/\s*Write your code here\.*/gi, '').trim().length > 0 : false)) || loadingQuestions || isEvaluatingAnswer}
-                className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 font-bold text-xs uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shadow-xs"
-              >
-                Submit & Next
-              </button>
+
+              {/* Desktop / Mobile 3D Answer Input Bar */}
+              <div className="w-full max-w-xl bg-zinc-950/90 border border-zinc-800/90 backdrop-blur-md rounded-2xl p-2 shadow-2xl flex items-center gap-2 pointer-events-auto">
+                {assessmentError && (
+                  <div className="text-[10px] text-rose-300 bg-rose-950/70 border border-rose-700/70 px-2.5 py-1 rounded-lg max-w-[180px] truncate" title={assessmentError}>
+                    {assessmentError}
+                  </div>
+                )}
+                {questions[currentQuestionIndex]?.requires_coding && (
+                  <button
+                    type="button"
+                    onClick={() => setShowVrCodeModal(v => !v)}
+                    className="px-2.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-cyan-300 font-mono text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    Code
+                  </button>
+                )}
+                <input
+                  type="text"
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && inputText.trim() && !loadingQuestions && !isEvaluatingAnswer) {
+                      handleUserMessage(inputText.trim());
+                    }
+                  }}
+                  placeholder="Type your answer or speak using the microphone..."
+                  className="flex-1 bg-zinc-900/90 border border-zinc-700/80 rounded-xl px-3.5 py-2 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-cyan-500 transition-colors"
+                />
+                <button
+                  onClick={() => {
+                    const qId = questions[currentQuestionIndex]?.question_id;
+                    const rawCode = (qId && codeAnswers[qId]) ? codeAnswers[qId].replace(/\/\/\s*Write your code here\.*/gi, '').trim() : '';
+                    const payloadText = inputText.trim() || (rawCode ? `[Code Submission]\n${rawCode}` : '');
+                    if (payloadText) {
+                      handleUserMessage(payloadText);
+                    }
+                  }}
+                  disabled={(!inputText.trim() && !((questions[currentQuestionIndex]?.question_id && codeAnswers[questions[currentQuestionIndex]?.question_id]) ? codeAnswers[questions[currentQuestionIndex]?.question_id].replace(/\/\/\s*Write your code here\.*/gi, '').trim().length > 0 : false)) || loadingQuestions || isEvaluatingAnswer}
+                  className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 font-bold text-xs uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shadow-xs"
+                >
+                  Submit & Next
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
-      
+
       {/* 2D Interactive Sidebar - Live Rounds Tracker (Hidden per request) */}
       <div className="hidden">
 
-        <motion.div 
-          initial={{ opacity: 0, x: -20 }}
-          animate={{ opacity: 1, x: 0 }}
-          className="pointer-events-auto bg-zinc-900/95 border border-zinc-800 p-4 rounded-2xl shadow-xl space-y-3.5 backdrop-blur-md"
-        >
-          <div>
-            <h4 className="text-[10px] uppercase font-bold tracking-widest text-cyan-400 font-mono">Sim Sequence HUD</h4>
-            <h3 className="text-sm font-black text-zinc-100">6 Specialized Assessment Rounds</h3>
-          </div>
-
-          <div className="space-y-1.5">
-            {ROUNDS.map((r, i) => {
-              const isActive = currentRoundIndex === i;
-              const isCompleted = currentRoundIndex > i;
-              return (
-                <div 
-                  key={r.key}
-                  className={`p-2.5 rounded-xl border transition-all text-left flex items-center gap-2.5 ${
-                    isActive 
-                      ? 'bg-cyan-950/40 border-cyan-800 text-cyan-200' 
-                      : isCompleted
-                        ? 'bg-zinc-950/50 border-emerald-950 text-zinc-355'
-                        : 'bg-zinc-950/30 border-zinc-800 text-zinc-400'
-                  }`}
-                >
-                  <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                    isActive 
-                      ? 'bg-cyan-500 text-zinc-950' 
-                      : isCompleted
-                        ? 'bg-emerald-500 text-white'
-                        : 'bg-zinc-800 text-zinc-300'
-                  }`}>
-                    {isCompleted ? <Check className="w-3.5 h-3.5" /> : i + 1}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[11px] font-bold truncate leading-none">{r.label}</p>
-                    <p className="text-[9px] text-zinc-400 truncate mt-0.5">{r.desc}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="p-2 bg-zinc-950 border border-zinc-800 rounded-lg text-center font-mono">
-            <span className="text-[9px] text-zinc-400 font-medium font-bold">Rounds Complete: {currentRoundIndex} of 6 stages</span>
-          </div>
-        </motion.div>
-      </div>
-
-
-
-      {/* 2D Immersive Control Center (Bottom-Left) */}
-      <div className="absolute bottom-6 left-6 z-10 flex flex-col gap-3.5 pointer-events-auto">
-        
-      </div>
-
-      {/* Full screen AI Grading overlay spinner */}
-      <AnimatePresence>
-        {isGrading && (
-          <div className="fixed inset-0 z-50 bg-[#09090b]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center pointer-events-auto">
-            <div className="space-y-6">
-              <div className="relative">
-                <div className="w-16 h-16 rounded-full border border-dashed border-cyan-400 animate-spin [animation-duration:8s] mx-auto" />
-                <Award className="w-7 h-7 text-cyan-400 absolute inset-0 m-auto animate-pulse" />
-              </div>
-
-              <div>
-                <h3 className="text-lg font-black text-zinc-100">AI Placement Evaluation Studio</h3>
-                <p className="text-xs text-zinc-400 max-w-sm mx-auto mt-1.5">Parsing 48-question simulation logs, scoring answers against industry standards, and creating structural referral reports...</p>
-              </div>
-            </div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ── Pre-Interview Instructions & System Diagnostics Modal ────────── */}
-      <AnimatePresence>
-        {showPreInterviewModal && (
-          <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto">
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="relative w-full max-w-2xl bg-white border border-gray-200/90 rounded-3xl p-6 md:p-8 shadow-2xl text-left space-y-6 max-h-[92vh] overflow-y-auto"
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between pb-4 border-b border-gray-100">
+              <motion.div
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                className="pointer-events-auto bg-zinc-900/95 border border-zinc-800 p-4 rounded-2xl shadow-xl space-y-3.5 backdrop-blur-md"
+              >
                 <div>
-                  <span className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 border border-blue-200/80 text-[11px] font-bold uppercase tracking-wider">
-                    Placement Interview Briefing
-                  </span>
-                  <h2 className="text-xl md:text-2xl font-black text-gray-900 tracking-tight mt-1.5">
-                    {targetCompany} — {targetRole}
-                  </h2>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Review the ground rules and verify your camera & microphone before beginning.
-                  </p>
-                </div>
-              </div>
-
-              {/* Interview Rules Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-bold text-blue-900">
-                    <ClipboardCheck className="w-4 h-4 text-blue-600" />
-                    <span>10 Canonical Questions</span>
-                  </div>
-                  <p className="text-[11px] text-blue-800/80 leading-relaxed">
-                    Tailored round allocations spanning Technical, Coding / DSA, Architecture, Project Deep Dive, and HR competencies.
-                  </p>
+                  <h4 className="text-[10px] uppercase font-bold tracking-widest text-cyan-400 font-mono">Sim Sequence HUD</h4>
+                  <h3 className="text-sm font-black text-zinc-100">6 Specialized Assessment Rounds</h3>
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-purple-50/50 border border-purple-100 space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-bold text-purple-900">
-                    <CheckCircle className="w-4 h-4 text-purple-600" />
-                    <span>Mandatory Responses</span>
-                  </div>
-                  <p className="text-[11px] text-purple-800/80 leading-relaxed">
-                    Skipping or early exit controls are disabled. Each response is preserved and scored for your placement referral scorecard.
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-emerald-50/50 border border-emerald-100 space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
-                    <Mic className="w-4 h-4 text-emerald-600" />
-                    <span>Voice & Typing Support</span>
-                  </div>
-                  <p className="text-[11px] text-emerald-800/80 leading-relaxed">
-                    Speak naturally via your microphone or use the response bar to type code and architectural explanations.
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-100 space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
-                    <Sparkles className="w-4 h-4 text-amber-600" />
-                    <span>AI Evaluation Engine</span>
-                  </div>
-                  <p className="text-[11px] text-amber-800/80 leading-relaxed">
-                    Identical canonical questions, source evidence, and criteria shared across Direct and VR 3D room modes.
-                  </p>
-                </div>
-              </div>
-
-              {/* Device Permissions, Live Audio RMS, MediaPipe Readiness & Browser Check */}
-              <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200/80 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wider">
-                    Pre-Interview System &amp; Monitoring Check
-                  </h3>
-                  <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
-                    <span className={`px-2 py-0.5 rounded border ${browserCaps.mediaDevices ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
-                      MediaDevices: {browserCaps.mediaDevices ? 'OK' : 'Missing'}
-                    </span>
-                    <span className={`px-2 py-0.5 rounded border ${browserCaps.webgl ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
-                      WebGL: {browserCaps.webgl ? 'OK' : 'Unavailable'}
-                    </span>
-                    <span className={`px-2 py-0.5 rounded border ${browserCaps.webxrImmersiveVR === 'supported' ? 'bg-cyan-50 text-cyan-800 border-cyan-200' : 'bg-gray-100 text-gray-600 border-gray-200'}`}>
-                      WebXR VR: {browserCaps.webxrImmersiveVR}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Microphone Diagnostic + Live RMS Meter */}
-                  <div className="p-3 rounded-xl bg-white border border-gray-200/90 flex flex-col justify-between gap-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-                          <Mic className="w-4 h-4" />
+                <div className="space-y-1.5">
+                  {ROUNDS.map((r, i) => {
+                    const isActive = currentRoundIndex === i;
+                    const isCompleted = currentRoundIndex > i;
+                    return (
+                      <div
+                        key={r.key}
+                        className={`p-2.5 rounded-xl border transition-all text-left flex items-center gap-2.5 ${isActive
+                          ? 'bg-cyan-950/40 border-cyan-800 text-cyan-200'
+                          : isCompleted
+                            ? 'bg-zinc-950/50 border-emerald-950 text-zinc-355'
+                            : 'bg-zinc-950/30 border-zinc-800 text-zinc-400'
+                          }`}
+                      >
+                        <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${isActive
+                          ? 'bg-cyan-500 text-zinc-950'
+                          : isCompleted
+                            ? 'bg-emerald-500 text-white'
+                            : 'bg-zinc-800 text-zinc-300'
+                          }`}>
+                          {isCompleted ? <Check className="w-3.5 h-3.5" /> : i + 1}
                         </div>
-                        <span className="text-xs font-bold text-gray-800">Microphone Audio</span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[11px] font-bold truncate leading-none">{r.label}</p>
+                          <p className="text-[9px] text-zinc-400 truncate mt-0.5">{r.desc}</p>
+                        </div>
                       </div>
-                      {micPermissionStatus === 'granted' ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                          <Check className="w-3 h-3" /> {micInputDetected ? 'Audio Signal OK' : 'Stream Granted'}
-                        </span>
-                      ) : micPermissionStatus === 'checking' ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
-                          Checking...
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                          Permission Denied
-                        </span>
-                      )}
+                    );
+                  })}
+                </div>
+
+                <div className="p-2 bg-zinc-950 border border-zinc-800 rounded-lg text-center font-mono">
+                  <span className="text-[9px] text-zinc-400 font-medium font-bold">Rounds Complete: {currentRoundIndex} of 6 stages</span>
+                </div>
+              </motion.div>
+            </div>
+
+
+
+            {/* 2D Immersive Control Center (Bottom-Left) */}
+            <div className="absolute bottom-6 left-6 z-10 flex flex-col gap-3.5 pointer-events-auto">
+
+            </div>
+
+            {/* Full screen AI Grading overlay spinner */}
+            <AnimatePresence>
+              {isGrading && (
+                <div className="fixed inset-0 z-50 bg-[#09090b]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center pointer-events-auto">
+                  <div className="space-y-6">
+                    <div className="relative">
+                      <div className="w-16 h-16 rounded-full border border-dashed border-cyan-400 animate-spin [animation-duration:8s] mx-auto" />
+                      <Award className="w-7 h-7 text-cyan-400 absolute inset-0 m-auto animate-pulse" />
                     </div>
 
-                    {micPermissionStatus === 'granted' && (
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-[10px] text-gray-500">
-                          <span>Live Input Level</span>
-                          <span className="font-mono">{micAudioLevel}%</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-blue-600 transition-all duration-100"
-                            style={{ width: `${Math.min(100, micAudioLevel)}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={requestMicPermission}
-                      className="w-full py-1.5 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      {micPermissionStatus === 'granted' ? 'Retest Microphone' : 'Retry Microphone Permission'}
-                    </button>
+                    <div>
+                      <h3 className="text-lg font-black text-zinc-100">AI Placement Evaluation Studio</h3>
+                      <p className="text-xs text-zinc-400 max-w-sm mx-auto mt-1.5">Parsing 48-question simulation logs, scoring answers against industry standards, and creating structural referral reports...</p>
+                    </div>
                   </div>
+                </div>
+              )}
+            </AnimatePresence>
 
-                  {/* Camera + MediaPipe Model + Live Face Check */}
-                  <div className="p-3 rounded-xl bg-white border border-gray-200/90 flex flex-col justify-between gap-2">
-                    <div className="flex items-center justify-between gap-1">
-                      <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                          <Video className="w-4 h-4" />
+            {/* ── Pre-Interview Instructions & System Diagnostics Modal ────────── */}
+            <AnimatePresence>
+              {showPreInterviewModal && (
+                <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto">
+                  <motion.div
+                    initial={{ scale: 0.95, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.95, opacity: 0 }}
+                    className="relative w-full max-w-2xl bg-white border border-gray-200/90 rounded-3xl p-6 md:p-8 shadow-2xl text-left space-y-6 max-h-[92vh] overflow-y-auto"
+                  >
+                    {/* Header */}
+                    <div className="flex items-center justify-between pb-4 border-b border-gray-100">
+                      <div>
+                        <span className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 border border-blue-200/80 text-[11px] font-bold uppercase tracking-wider">
+                          Placement Interview Briefing
+                        </span>
+                        <h2 className="text-xl md:text-2xl font-black text-gray-900 tracking-tight mt-1.5">
+                          {targetCompany} — {targetRole}
+                        </h2>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          Review the ground rules and verify your camera & microphone before beginning.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Interview Rules Grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-1">
+                        <div className="flex items-center gap-2 text-xs font-bold text-blue-900">
+                          <ClipboardCheck className="w-4 h-4 text-blue-600" />
+                          <span>10 Canonical Questions</span>
                         </div>
-                        <div>
-                          <span className="text-xs font-bold text-gray-800 block">Camera &amp; MediaPipe</span>
-                          <span className="text-[10px] text-gray-500">
-                            Model: {observerStatus.modelStatus}
-                            {observerStatus.delegate ? ` (${observerStatus.delegate})` : ''}
+                        <p className="text-[11px] text-blue-800/80 leading-relaxed">
+                          Tailored round allocations spanning Technical, Coding / DSA, Architecture, Project Deep Dive, and HR competencies.
+                        </p>
+                      </div>
+
+                      <div className="p-3.5 rounded-2xl bg-purple-50/50 border border-purple-100 space-y-1">
+                        <div className="flex items-center gap-2 text-xs font-bold text-purple-900">
+                          <CheckCircle className="w-4 h-4 text-purple-600" />
+                          <span>Mandatory Responses</span>
+                        </div>
+                        <p className="text-[11px] text-purple-800/80 leading-relaxed">
+                          Skipping or early exit controls are disabled. Each response is preserved and scored for your placement referral scorecard.
+                        </p>
+                      </div>
+
+                      <div className="p-3.5 rounded-2xl bg-emerald-50/50 border border-emerald-100 space-y-1">
+                        <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
+                          <Mic className="w-4 h-4 text-emerald-600" />
+                          <span>Voice & Typing Support</span>
+                        </div>
+                        <p className="text-[11px] text-emerald-800/80 leading-relaxed">
+                          Speak naturally via your microphone or use the response bar to type code and architectural explanations.
+                        </p>
+                      </div>
+
+                      <div className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-100 space-y-1">
+                        <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+                          <Sparkles className="w-4 h-4 text-amber-600" />
+                          <span>AI Evaluation Engine</span>
+                        </div>
+                        <p className="text-[11px] text-amber-800/80 leading-relaxed">
+                          Identical canonical questions, source evidence, and criteria shared across Direct and VR 3D room modes.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Device Permissions, Live Audio RMS, MediaPipe Readiness & Browser Check */}
+                    <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200/80 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wider">
+                          Pre-Interview System &amp; Monitoring Check
+                        </h3>
+                        <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                          <span className={`px-2 py-0.5 rounded border ${browserCaps.mediaDevices ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
+                            MediaDevices: {browserCaps.mediaDevices ? 'OK' : 'Missing'}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded border ${browserCaps.webgl ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                            WebGL: {browserCaps.webgl ? 'OK' : 'Unavailable'}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded border ${browserCaps.webxrImmersiveVR === 'supported' ? 'bg-cyan-50 text-cyan-800 border-cyan-200' : 'bg-gray-100 text-gray-600 border-gray-200'}`}>
+                            WebXR VR: {browserCaps.webxrImmersiveVR}
                           </span>
                         </div>
                       </div>
-                      {monitoringMode === 'disabled' ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-700">
-                          Disabled
-                        </span>
-                      ) : cameraPermissionStatus === 'granted' && observerStatus.modelStatus === 'ready' && precheckFaceStatus === 'visible' ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                          <Check className="w-3 h-3" /> Face Verified
-                        </span>
-                      ) : cameraPermissionStatus === 'granted' ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
-                          {precheckFaceStatus === 'model_failed'
-                            ? 'Model Failed'
-                            : precheckFaceStatus === 'multiple_faces'
-                              ? 'Multiple Faces'
-                              : precheckFaceStatus === 'not_detected'
-                                ? 'No Face Visible'
-                                : 'Verifying Stream...'}
-                        </span>
-                      ) : cameraPermissionStatus === 'checking' ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
-                          Checking...
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                          Unavailable
-                        </span>
-                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {/* Microphone Diagnostic + Live RMS Meter */}
+                        <div className="p-3 rounded-xl bg-white border border-gray-200/90 flex flex-col justify-between gap-2">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                                <Mic className="w-4 h-4" />
+                              </div>
+                              <span className="text-xs font-bold text-gray-800">Microphone Audio</span>
+                            </div>
+                            {micPermissionStatus === 'granted' ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+                                <Check className="w-3 h-3" /> {micInputDetected ? 'Audio Signal OK' : 'Stream Granted'}
+                              </span>
+                            ) : micPermissionStatus === 'checking' ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
+                                Checking...
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                Permission Denied
+                              </span>
+                            )}
+                          </div>
+
+                          {micPermissionStatus === 'granted' && (
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-[10px] text-gray-500">
+                                <span>Live Input Level</span>
+                                <span className="font-mono">{micAudioLevel}%</span>
+                              </div>
+                              <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                                <div
+                                  className="h-full bg-blue-600 transition-all duration-100"
+                                  style={{ width: `${Math.min(100, micAudioLevel)}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={requestMicPermission}
+                            className="w-full py-1.5 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            {micPermissionStatus === 'granted' ? 'Retest Microphone' : 'Retry Microphone Permission'}
+                          </button>
+                        </div>
+
+                        {/* Camera + MediaPipe Model + Live Face Check */}
+                        <div className="p-3 rounded-xl bg-white border border-gray-200/90 flex flex-col justify-between gap-2">
+                          <div className="flex items-center justify-between gap-1">
+                            <div className="flex items-center gap-2">
+                              <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                                <Video className="w-4 h-4" />
+                              </div>
+                              <div>
+                                <span className="text-xs font-bold text-gray-800 block">Camera &amp; MediaPipe</span>
+                                <span className="text-[10px] text-gray-500">
+                                  Model: {observerStatus.modelStatus}
+                                  {observerStatus.delegate ? ` (${observerStatus.delegate})` : ''}
+                                </span>
+                              </div>
+                            </div>
+                            {monitoringMode === 'disabled' ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-700">
+                                Disabled
+                              </span>
+                            ) : cameraPermissionStatus === 'granted' && observerStatus.modelStatus === 'ready' && precheckFaceStatus === 'visible' ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+                                <Check className="w-3 h-3" /> Face Verified
+                              </span>
+                            ) : cameraPermissionStatus === 'granted' ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                                {precheckFaceStatus === 'model_failed'
+                                  ? 'Model Failed'
+                                  : precheckFaceStatus === 'multiple_faces'
+                                    ? 'Multiple Faces'
+                                    : precheckFaceStatus === 'not_detected'
+                                      ? 'No Face Visible'
+                                      : 'Verifying Stream...'}
+                              </span>
+                            ) : cameraPermissionStatus === 'checking' ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
+                                Checking...
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                Unavailable
+                              </span>
+                            )}
+                          </div>
+
+                          {cameraPermissionStatus === 'granted' && monitoringMode === 'monitored' && (
+                            <div className="w-full h-16 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-200 relative">
+                              <video
+                                ref={previewVideoRef}
+                                autoPlay
+                                playsInline
+                                muted
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-mono">
+                                Faces: {observerStatus.visibleFaceCount}
+                              </span>
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={requestCameraPermission}
+                            className="w-full py-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            {cameraPermissionStatus === 'granted' ? 'Retry Camera / MediaPipe Check' : 'Enable & Retry Camera'}
+                          </button>
+                        </div>
+
+                        {/* Screen Sharing Diagnostic (getDisplayMedia) */}
+                        <div className="p-3 rounded-xl bg-white border border-gray-200/90 flex flex-col justify-between gap-2 sm:col-span-2">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <div className="w-7 h-7 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
+                                <Layers className="w-4 h-4" />
+                              </div>
+                              <div>
+                                <span className="text-xs font-bold text-gray-800 block">Optional Screen Sharing (Track Telemetry)</span>
+                                <span className="text-[10px] text-gray-500">Shares screen via getDisplayMedia and records start/stop interruption timestamps</span>
+                              </div>
+                            </div>
+                            {isScreenSharing ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+                                <Check className="w-3 h-3" /> Sharing Active
+                              </span>
+                            ) : screenSharePermissionStatus === 'denied' ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                Not Shared
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
+                                Optional
+                              </span>
+                            )}
+                          </div>
+                          {!isScreenSharing && (
+                            <button
+                              type="button"
+                              onClick={requestScreenSharePermission}
+                              className="w-full py-1.5 px-3 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-[11px] transition-colors cursor-pointer"
+                            >
+                              Share Screen Before Interview
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Instructions & Privacy Disclosure */}
+                      <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 text-[11px] text-blue-900 space-y-1">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <Shield className="w-3.5 h-3.5 text-blue-700" />
+                          Environment Guidelines &amp; Local-Only Processing Notice
+                        </div>
+                        <p className="text-blue-900/85 leading-relaxed">
+                          Sit in a well-lit quiet space with your camera centered at eye level. All webcam frames run locally in your browser via MediaPipe FaceLandmarker—raw video images are never uploaded or saved. Only factual event counts and timestamps are stored with your authenticated session, and monitoring observations never automatically penalize your technical score.
+                        </p>
+                      </div>
                     </div>
 
-                    {cameraPermissionStatus === 'granted' && monitoringMode === 'monitored' && (
-                      <div className="w-full h-16 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-200 relative">
-                        <video
-                          ref={previewVideoRef}
-                          autoPlay
-                          playsInline
-                          muted
-                          className="w-full h-full object-cover"
-                        />
-                        <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-mono">
-                          Faces: {observerStatus.visibleFaceCount}
-                        </span>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={requestCameraPermission}
-                      className="w-full py-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      {cameraPermissionStatus === 'granted' ? 'Retry Camera / MediaPipe Check' : 'Enable & Retry Camera'}
-                    </button>
-                  </div>
-
-                  {/* Screen Sharing Diagnostic (getDisplayMedia) */}
-                  <div className="p-3 rounded-xl bg-white border border-gray-200/90 flex flex-col justify-between gap-2 sm:col-span-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
-                          <Layers className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <span className="text-xs font-bold text-gray-800 block">Optional Screen Sharing (Track Telemetry)</span>
-                          <span className="text-[10px] text-gray-500">Shares screen via getDisplayMedia and records start/stop interruption timestamps</span>
-                        </div>
-                      </div>
-                      {isScreenSharing ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                          <Check className="w-3 h-3" /> Sharing Active
-                        </span>
-                      ) : screenSharePermissionStatus === 'denied' ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                          Not Shared
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
-                          Optional
-                        </span>
-                      )}
-                    </div>
-                    {!isScreenSharing && (
+                    {/* Start Interview Actions (Monitored vs Explicitly Unmonitored Practice) */}
+                    <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
                       <button
                         type="button"
-                        onClick={requestScreenSharePermission}
-                        className="w-full py-1.5 px-3 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-[11px] transition-colors cursor-pointer"
+                        onClick={() => {
+                          stopMicProbe();
+                          setMonitoringMode('monitored');
+                          setShowPreInterviewModal(false);
+                          const firstQ = questions[currentQuestionIndex];
+                          if (firstQ) {
+                            const qText = firstQ.question_text || firstQ.question;
+                            speakText(qText);
+                          }
+                        }}
+                        className="flex-1 py-4 px-5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm uppercase tracking-wider shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
                       >
-                        Share Screen Before Interview
+                        <span>
+                          {Object.keys(answers).length > 0
+                            ? "Resume Interview Session"
+                            : "Start Placement Interview"}
+                        </span>
+                        <ChevronRight className="w-4 h-4" />
                       </button>
-                    )}
-                  </div>
+                      <button
+                        type="button"
+                        data-testid="start-unmonitored-btn"
+                        onClick={() => {
+                          stopMicProbe();
+                          behaviorObserverRef.current?.stopObserving();
+                          if (activeStreamRef.current) {
+                            activeStreamRef.current.getTracks().forEach(t => {
+                              t.onended = null;
+                              t.stop();
+                            });
+                            setActiveStream(null);
+                          }
+                          setIsCameraOn(false);
+                          setMonitoringMode('disabled');
+                          monitoringStartMsRef.current = null;
+                          monitoredDurationAccumRef.current = 0;
+                          setShowPreInterviewModal(false);
+                          const firstQ = questions[currentQuestionIndex];
+                          if (firstQ) {
+                            const qText = firstQ.question_text || firstQ.question;
+                            speakText(qText);
+                          }
+                        }}
+                        className="py-4 px-4 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-800 border border-gray-300 font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <span>Unmonitored Practice Mode</span>
+                      </button>
+                    </div>
+                  </motion.div>
                 </div>
+              )}
+            </AnimatePresence>
 
-                {/* Instructions & Privacy Disclosure */}
-                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 text-[11px] text-blue-900 space-y-1">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <Shield className="w-3.5 h-3.5 text-blue-700" />
-                    Environment Guidelines &amp; Local-Only Processing Notice
-                  </div>
-                  <p className="text-blue-900/85 leading-relaxed">
-                    Sit in a well-lit quiet space with your camera centered at eye level. All webcam frames run locally in your browser via MediaPipe FaceLandmarker—raw video images are never uploaded or saved. Only factual event counts and timestamps are stored with your authenticated session, and monitoring observations never automatically penalize your technical score.
-                  </p>
-                </div>
-              </div>
-
-              {/* Start Interview Actions (Monitored vs Explicitly Unmonitored Practice) */}
-              <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopMicProbe();
-                    setMonitoringMode('monitored');
-                    setShowPreInterviewModal(false);
-                    const firstQ = questions[currentQuestionIndex];
-                    if (firstQ) {
-                      const qText = firstQ.question_text || firstQ.question;
-                      speakText(qText);
-                    }
-                  }}
-                  className="flex-1 py-4 px-5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm uppercase tracking-wider shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>
-                    {Object.keys(answers).length > 0
-                      ? "Resume Interview Session"
-                      : "Start Placement Interview"}
-                  </span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  data-testid="start-unmonitored-btn"
-                  onClick={() => {
-                    stopMicProbe();
-                    behaviorObserverRef.current?.stopObserving();
-                    if (activeStreamRef.current) {
-                      activeStreamRef.current.getTracks().forEach(t => {
-                        t.onended = null;
-                        t.stop();
-                      });
-                      setActiveStream(null);
-                    }
-                    setIsCameraOn(false);
-                    setMonitoringMode('disabled');
-                    setBehaviorLogs([]);
-                    monitoringStartMsRef.current = null;
-                    monitoredDurationAccumRef.current = 0;
-                    setShowPreInterviewModal(false);
-                    const firstQ = questions[currentQuestionIndex];
-                    if (firstQ) {
-                      const qText = firstQ.question_text || firstQ.question;
-                      speakText(qText);
-                    }
-                  }}
-                  className="py-4 px-4 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-800 border border-gray-300 font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <span>Unmonitored Practice Mode</span>
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ── VR Mode Question Evidence Modal ─────────────────────────────── */}
-      <AnimatePresence>
-        {showVREvidenceModal && (
-          <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto">
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="relative w-full max-w-2xl bg-white border border-gray-200/90 rounded-3xl p-6 shadow-2xl text-left space-y-4 max-h-[90vh] overflow-y-auto"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-gray-200">
-                <div>
-                  <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold uppercase tracking-wider">
-                    Question Evidence & Provenance
-                  </span>
-                  <h3 className="text-lg font-bold text-gray-900 mt-1">
-                    {questions[currentQuestionIndex]?.question_id}: {questions[currentQuestionIndex]?.round}
-                  </h3>
-                </div>
-                <button
-                  onClick={() => setShowVREvidenceModal(false)}
-                  className="px-3.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold transition-colors cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-
-              <div className="text-sm font-semibold text-gray-800 leading-snug">
-                {questions[currentQuestionIndex]?.question_text || questions[currentQuestionIndex]?.question}
-              </div>
-
-              <QuestionSourceCard
-                question={questions[currentQuestionIndex]}
-                targetRole={targetRole}
-                targetCompany={targetCompany}
-              />
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-      <AnimatePresence>
-        {gradeResult && (
-          <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 text-white pointer-events-auto">
-            <div className="absolute inset-0 bg-zinc-950/70 backdrop-blur-sm" />
-
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              className="relative w-full max-w-4xl bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl z-10 space-y-6 max-h-[92vh] overflow-y-auto"
-            >
-              <div className="text-center space-y-3">
-                <div className="w-14 h-14 bg-emerald-900/30 border border-emerald-500 rounded-xl flex items-center justify-center text-emerald-400 mx-auto shadow-sm">
-                  <CheckCircle className="w-8 h-8 font-black" />
-                </div>
-                <div>
-                  <span className="text-[10px] uppercase tracking-widest font-bold text-cyan-400 font-mono">Official Placement Evaluation Report</span>
-                  <h3 className="text-2xl font-black text-zinc-100 mt-1">{gradeResult.company || targetCompany} — {gradeResult.role || targetRole}</h3>
-                  <p className="text-xs text-zinc-300 mt-1">{gradeResult.hiring_summary || "Comprehensive rubric evaluation based on recorded responses."}</p>
-                </div>
-              </div>
-
-              {/* Overall Score & Summary Counts Grid */}
-              {(() => {
-                const qEvals = Array.isArray(gradeResult.question_evaluations) ? gradeResult.question_evaluations : [];
-                const sm = gradeResult.summary_metrics || {
-                  total_questions_asked: qEvals.length || questions.length,
-                  correct_count: qEvals.filter((q: any) => q.answer_status === 'correct' || q.score >= 70).length,
-                  partially_correct_count: qEvals.filter((q: any) => q.answer_status === 'partially_correct' || (q.score >= 35 && q.score < 70)).length,
-                  incorrect_count: qEvals.filter((q: any) => q.answer_status === 'incorrect' || (q.is_answered && q.score < 35)).length,
-                  unanswered_count: qEvals.filter((q: any) => q.answer_status === 'unanswered' || !q.is_answered).length,
-                  total_marks_awarded: qEvals.reduce((acc: number, q: any) => acc + (q.marks_awarded ?? q.score ?? 0), 0),
-                  total_marks_deducted: qEvals.reduce((acc: number, q: any) => acc + (q.marks_deducted ?? (100 - (q.score ?? 0))), 0),
-                  total_max_marks: (qEvals.length || questions.length) * 100
-                };
-                return (
-                  <div className="space-y-3">
-                    <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl flex items-center justify-between gap-4 flex-wrap">
-                      <div className="space-y-1">
-                        <span className="text-[10px] uppercase font-bold text-cyan-400 font-mono">Overall Assessment Summary</span>
-                        <div className="text-xs text-zinc-300 font-mono">
-                          Decision: <span className="text-white font-bold">{gradeResult.hiring_decision}</span> • Percentile: <span className="text-white font-bold">{gradeResult.percentile_estimate}</span>
-                        </div>
-                        <div className="text-xs text-zinc-400 font-mono">
-                          Total Marks Awarded: <span className="text-emerald-400 font-bold">{sm.total_marks_awarded} / {sm.total_max_marks}</span> • Marks Deducted: <span className="text-rose-400 font-bold">-{sm.total_marks_deducted}</span>
-                        </div>
+            {/* ── VR Mode Question Evidence Modal ─────────────────────────────── */}
+            <AnimatePresence>
+              {showVREvidenceModal && (
+                <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto">
+                  <motion.div
+                    initial={{ scale: 0.95, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.95, opacity: 0 }}
+                    className="relative w-full max-w-2xl bg-white border border-gray-200/90 rounded-3xl p-6 shadow-2xl text-left space-y-4 max-h-[90vh] overflow-y-auto"
+                  >
+                    <div className="flex items-center justify-between pb-3 border-b border-gray-200">
+                      <div>
+                        <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold uppercase tracking-wider">
+                          Question Evidence & Provenance
+                        </span>
+                        <h3 className="text-lg font-bold text-gray-900 mt-1">
+                          {questions[currentQuestionIndex]?.question_id}: {questions[currentQuestionIndex]?.round}
+                        </h3>
                       </div>
-                      <div className="flex gap-2">
-                        <div className="p-3 bg-cyan-950 border border-cyan-800 rounded-xl text-center min-w-[84px]">
-                          <span className="text-2xl font-black text-cyan-400 leading-none block">{gradeResult.overall_score ?? 0}%</span>
-                          <span className="text-[8px] font-mono text-cyan-400 font-bold block uppercase tracking-widest mt-1">OVERALL SCORE</span>
-                        </div>
-                        <div className="p-3 bg-zinc-900 border border-zinc-800 rounded-xl text-center min-w-[64px]">
-                          <span className="text-2xl font-black text-white leading-none block">{gradeResult.overall_grade || "B"}</span>
-                          <span className="text-[8px] font-mono text-zinc-300 font-bold block uppercase tracking-widest mt-1">GRADE</span>
-                        </div>
+                      <button
+                        onClick={() => setShowVREvidenceModal(false)}
+                        className="px-3.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    <QuestionSourceCard
+                      question={questions[currentQuestionIndex]}
+                      targetRole={targetRole}
+                      targetCompany={targetCompany}
+                    />
+                  </motion.div>
+                </div>
+              )}
+            </AnimatePresence>
+            <AnimatePresence>
+              {gradeResult && (
+                <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 text-white pointer-events-auto">
+                  <div className="absolute inset-0 bg-zinc-950/70 backdrop-blur-sm" />
+
+                  <motion.div
+                    initial={{ scale: 0.95, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    className="relative w-full max-w-4xl bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl z-10 space-y-6 max-h-[92vh] overflow-y-auto"
+                  >
+                    <div className="text-center space-y-3">
+                      <div className="w-14 h-14 bg-emerald-900/30 border border-emerald-500 rounded-xl flex items-center justify-center text-emerald-400 mx-auto shadow-sm">
+                        <CheckCircle className="w-8 h-8 font-black" />
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase tracking-widest font-bold text-cyan-400 font-mono">Official Placement Evaluation Report</span>
+                        <h3 className="text-2xl font-black text-zinc-100 mt-1">{gradeResult.company || targetCompany} — {gradeResult.role || targetRole}</h3>
+                        <p className="text-xs text-zinc-300 mt-1">{gradeResult.hiring_summary || "Comprehensive rubric evaluation based on recorded responses."}</p>
                       </div>
                     </div>
 
-                    {/* 5-Box Question Count Breakdown */}
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-center">
-                        <span className="text-lg font-black text-zinc-100 block">{sm.total_questions_asked}</span>
-                        <span className="text-[9px] font-mono uppercase text-zinc-400 font-bold">Asked ({sm.answered_count ?? (sm.total_questions_asked - sm.unanswered_count)} Ans)</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-800/60 text-center">
-                        <span className="text-lg font-black text-emerald-400 block">{sm.correct_count}</span>
-                        <span className="text-[9px] font-mono uppercase text-emerald-300 font-bold">Correct</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-800/60 text-center">
-                        <span className="text-lg font-black text-amber-400 block">{sm.partially_correct_count}</span>
-                        <span className="text-[9px] font-mono uppercase text-amber-300 font-bold">Partially Correct</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-800/60 text-center">
-                        <span className="text-lg font-black text-rose-400 block">{sm.incorrect_count}</span>
-                        <span className="text-[9px] font-mono uppercase text-rose-300 font-bold">Incorrect</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-700 text-center col-span-2 sm:col-span-1">
-                        <span className="text-lg font-black text-zinc-400 block">{sm.unanswered_count}</span>
-                        <span className="text-[9px] font-mono uppercase text-zinc-400 font-bold">Unanswered</span>
-                      </div>
-                    </div>
-
-                    {/* Core Assessment Metrics: Technical Accuracy, Answer Relevance, Communication Assessment */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                        <span className="text-[9px] font-mono uppercase font-bold text-cyan-400 block">Technical Accuracy</span>
-                        <span className="text-lg font-black text-white">{typeof gradeResult.technical_accuracy === 'number' ? `${gradeResult.technical_accuracy}%` : `${gradeResult.overall_score ?? 0}%`}</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                        <span className="text-[9px] font-mono uppercase font-bold text-indigo-400 block">Answer Relevance</span>
-                        <span className="text-lg font-black text-white">{typeof gradeResult.answer_relevance === 'number' ? `${gradeResult.answer_relevance}%` : 'Measured'}</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                        <span className="text-[9px] font-mono uppercase font-bold text-emerald-400 block">Communication Assessment</span>
-                        {gradeResult.communication_assessment?.status === 'evaluated' ? (
-                          <span className="text-lg font-black text-emerald-300">{gradeResult.communication_assessment.score}%</span>
-                        ) : (
-                          <span className="text-xs font-bold text-amber-300 block mt-0.5">Insufficient Evidence</span>
-                        )}
-                        {gradeResult.communication_assessment?.summary && (
-                          <span className="text-[10px] text-zinc-400 block mt-0.5 leading-tight">{gradeResult.communication_assessment.summary}</span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Documented Rubric Card */}
-                    {gradeResult.documented_rubric && (
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-[10px] text-zinc-300 space-y-1">
-                        <span className="text-[9px] font-mono uppercase font-bold text-zinc-400 block">Documented Scoring Rubric</span>
-                        <p>{gradeResult.documented_rubric.formula}</p>
-                        <p className="text-zinc-400">{gradeResult.documented_rubric.notes}</p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* Question-by-Question Detailed Transcript, Rubric & Marks Breakdown */}
-              {Array.isArray(gradeResult.question_evaluations) && gradeResult.question_evaluations.length > 0 && (
-                <div className="space-y-3 pt-3 border-t border-zinc-800">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] uppercase font-bold tracking-widest text-cyan-400 font-mono">
-                      Question-by-Question Evaluation ({gradeResult.question_evaluations.length} Questions)
-                    </span>
-                    {gradeResult.coding_execution_capabilities && (
-                      <span className="text-[9px] font-mono text-amber-300 bg-amber-950/50 border border-amber-800/60 px-2 py-0.5 rounded">
-                        Coding: Static AST &amp; Complexity Rubric (No Live Sandbox)
-                      </span>
-                    )}
-                  </div>
-                  <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
-                    {gradeResult.question_evaluations.map((qe: any, idx: number) => {
-                      const status = qe.answer_status || (!qe.is_answered ? 'unanswered' : qe.score >= 70 ? 'correct' : qe.score >= 35 ? 'partially_correct' : 'incorrect');
-                      const awarded = qe.marks_awarded ?? qe.score ?? 0;
-                      const deducted = qe.marks_deducted ?? (100 - awarded);
-                      const statusBadge =
-                        status === 'correct'
-                          ? 'bg-emerald-950/70 border-emerald-600 text-emerald-300'
-                          : status === 'partially_correct'
-                          ? 'bg-amber-950/70 border-amber-600 text-amber-300'
-                          : status === 'incorrect'
-                          ? 'bg-rose-950/70 border-rose-600 text-rose-300'
-                          : 'bg-zinc-800 border-zinc-700 text-zinc-400';
+                    {/* Overall Score & Summary Counts Grid */}
+                    {(() => {
+                      const qEvals = Array.isArray(gradeResult.question_evaluations) ? gradeResult.question_evaluations : [];
+                      const sm = gradeResult.summary_metrics || {
+                        total_questions_asked: qEvals.length || questions.length,
+                        correct_count: qEvals.filter((q: any) => q.answer_status === 'correct' || q.score >= 70).length,
+                        partially_correct_count: qEvals.filter((q: any) => q.answer_status === 'partially_correct' || (q.score >= 35 && q.score < 70)).length,
+                        incorrect_count: qEvals.filter((q: any) => q.answer_status === 'incorrect' || (q.is_answered && q.score < 35)).length,
+                        unanswered_count: qEvals.filter((q: any) => q.answer_status === 'unanswered' || !q.is_answered).length,
+                        total_marks_awarded: qEvals.reduce((acc: number, q: any) => acc + (q.marks_awarded ?? q.score ?? 0), 0),
+                        total_marks_deducted: qEvals.reduce((acc: number, q: any) => acc + (q.marks_deducted ?? (100 - (q.score ?? 0))), 0),
+                        total_max_marks: (qEvals.length || questions.length) * 100
+                      };
                       return (
-                        <div key={qe.question_id || idx} className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2 text-xs">
-                          <div className="flex items-start justify-between gap-2 flex-wrap">
-                            <div className="font-bold text-zinc-100">
-                              <span className="text-cyan-400 font-mono mr-1.5">{qe.question_id || `Q${idx + 1}`}</span>
-                              <span className="text-zinc-400 text-[10px] font-mono mr-2">[{qe.round}]</span>
-                              {qe.question_text || qe.canonical_title}
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
-                              <span className={`px-2 py-0.5 rounded border uppercase font-bold ${statusBadge}`}>
-                                {status.replace('_', ' ')}
-                              </span>
-                              <span className="px-2 py-0.5 rounded bg-emerald-950/50 border border-emerald-800 text-emerald-300 font-bold">
-                                +{awarded} Marks
-                              </span>
-                              <span className="px-2 py-0.5 rounded bg-rose-950/50 border border-rose-800 text-rose-300 font-bold">
-                                -{deducted} Deducted
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-[11px]">
-                            <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800">
-                              <span className="font-mono text-[9px] uppercase font-bold text-zinc-400 block mb-1">Candidate Response / Transcript:</span>
-                              <p className="text-zinc-200 whitespace-pre-wrap break-words">
-                                {qe.candidate_answer ? `"${qe.candidate_answer}"` : <span className="italic text-zinc-500">No response recorded (Unanswered)</span>}
-                              </p>
-                              {qe.submitted_code && (
-                                <pre className="mt-2 p-2 rounded bg-zinc-950 border border-zinc-800 text-[10px] font-mono text-cyan-300 overflow-x-auto">
-                                  {qe.submitted_code}
-                                </pre>
-                              )}
-                              {qe.code_execution_result && (
-                                <div className="mt-1.5 p-2 rounded bg-zinc-950 border border-zinc-800 text-[10px] font-mono">
-                                  <span className={qe.code_execution_result.status === 'passed' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                                    [{qe.code_execution_result.language?.toUpperCase()} Execution: {qe.code_execution_result.status?.toUpperCase()}]
-                                  </span>
-                                  {qe.code_execution_result.output && (
-                                    <div className="text-zinc-300 mt-0.5">{qe.code_execution_result.output}</div>
-                                  )}
-                                  {qe.code_execution_result.error && (
-                                    <div className="text-rose-400 mt-0.5">{qe.code_execution_result.error}</div>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800 space-y-1.5">
-                              <div>
-                                <span className="font-mono text-[9px] uppercase font-bold text-emerald-400 block">Correct-Answer Explanation &amp; Reference:</span>
-                                <p className="text-zinc-300">{qe.expected_answer_summary || "Core domain engineering concepts and trade-off analysis."}</p>
+                        <div className="space-y-3">
+                          <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl flex items-center justify-between gap-4 flex-wrap">
+                            <div className="space-y-1">
+                              <span className="text-[10px] uppercase font-bold text-cyan-400 font-mono">Overall Assessment Summary</span>
+                              <div className="text-xs text-zinc-300 font-mono">
+                                Decision: <span className="text-white font-bold">{gradeResult.hiring_decision}</span> • Percentile: <span className="text-white font-bold">{gradeResult.percentile_estimate}</span>
                               </div>
-                              {(typeof qe.technical_accuracy === 'number' || typeof qe.answer_relevance === 'number') && (
-                                <div className="flex flex-wrap gap-2 text-[9px] font-mono text-zinc-300 pt-1">
-                                  <span className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800">
-                                    Tech Accuracy: <strong>{qe.technical_accuracy ?? qe.score}%</strong>
-                                  </span>
-                                  <span className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800">
-                                    Relevance: <strong>{qe.answer_relevance ?? 0}%</strong>
-                                  </span>
-                                </div>
+                              <div className="text-xs text-zinc-400 font-mono">
+                                Total Marks Awarded: <span className="text-emerald-400 font-bold">{sm.total_marks_awarded} / {sm.total_max_marks}</span> • Marks Deducted: <span className="text-rose-400 font-bold">-{sm.total_marks_deducted}</span>
+                              </div>
+                            </div>
+                            <div className="flex gap-2">
+                              <div className="p-3 bg-cyan-950 border border-cyan-800 rounded-xl text-center min-w-[84px]">
+                                <span className="text-2xl font-black text-cyan-400 leading-none block">{gradeResult.overall_score ?? 0}%</span>
+                                <span className="text-[8px] font-mono text-cyan-400 font-bold block uppercase tracking-widest mt-1">OVERALL SCORE</span>
+                              </div>
+                              <div className="p-3 bg-zinc-900 border border-zinc-800 rounded-xl text-center min-w-[64px]">
+                                <span className="text-2xl font-black text-white leading-none block">{gradeResult.overall_grade || "B"}</span>
+                                <span className="text-[8px] font-mono text-zinc-300 font-bold block uppercase tracking-widest mt-1">GRADE</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* 5-Box Question Count Breakdown */}
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-center">
+                              <span className="text-lg font-black text-zinc-100 block">{sm.total_questions_asked}</span>
+                              <span className="text-[9px] font-mono uppercase text-zinc-400 font-bold">Asked ({sm.answered_count ?? (sm.total_questions_asked - sm.unanswered_count)} Ans)</span>
+                            </div>
+                            <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-800/60 text-center">
+                              <span className="text-lg font-black text-emerald-400 block">{sm.correct_count}</span>
+                              <span className="text-[9px] font-mono uppercase text-emerald-300 font-bold">Correct</span>
+                            </div>
+                            <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-800/60 text-center">
+                              <span className="text-lg font-black text-amber-400 block">{sm.partially_correct_count}</span>
+                              <span className="text-[9px] font-mono uppercase text-amber-300 font-bold">Partially Correct</span>
+                            </div>
+                            <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-800/60 text-center">
+                              <span className="text-lg font-black text-rose-400 block">{sm.incorrect_count}</span>
+                              <span className="text-[9px] font-mono uppercase text-rose-300 font-bold">Incorrect</span>
+                            </div>
+                            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-700 text-center col-span-2 sm:col-span-1">
+                              <span className="text-lg font-black text-zinc-400 block">{sm.unanswered_count}</span>
+                              <span className="text-[9px] font-mono uppercase text-zinc-400 font-bold">Unanswered</span>
+                            </div>
+                          </div>
+
+                          {/* Core Assessment Metrics: Technical Accuracy, Answer Relevance, Communication Assessment */}
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                              <span className="text-[9px] font-mono uppercase font-bold text-cyan-400 block">Technical Accuracy</span>
+                              <span className="text-lg font-black text-white">{typeof gradeResult.technical_accuracy === 'number' ? `${gradeResult.technical_accuracy}%` : `${gradeResult.overall_score ?? 0}%`}</span>
+                            </div>
+                            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                              <span className="text-[9px] font-mono uppercase font-bold text-indigo-400 block">Answer Relevance</span>
+                              <span className="text-lg font-black text-white">{typeof gradeResult.answer_relevance === 'number' ? `${gradeResult.answer_relevance}%` : 'Measured'}</span>
+                            </div>
+                            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                              <span className="text-[9px] font-mono uppercase font-bold text-emerald-400 block">Communication Assessment</span>
+                              {gradeResult.communication_assessment?.status === 'evaluated' ? (
+                                <span className="text-lg font-black text-emerald-300">{gradeResult.communication_assessment.score}%</span>
+                              ) : (
+                                <span className="text-xs font-bold text-amber-300 block mt-0.5">Insufficient Evidence</span>
                               )}
-                              {Array.isArray(qe.missing_concepts) && qe.missing_concepts.length > 0 && (
-                                <div>
-                                  <span className="font-mono text-[9px] uppercase font-bold text-rose-400 block">What Was Missed:</span>
-                                  <p className="text-rose-200/90">{qe.missing_concepts.join('; ')}</p>
-                                </div>
+                              {gradeResult.communication_assessment?.summary && (
+                                <span className="text-[10px] text-zinc-400 block mt-0.5 leading-tight">{gradeResult.communication_assessment.summary}</span>
                               )}
                             </div>
                           </div>
+
+                          {/* Documented Rubric Card */}
+                          {gradeResult.documented_rubric && (
+                            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-[10px] text-zinc-300 space-y-1">
+                              <span className="text-[9px] font-mono uppercase font-bold text-zinc-400 block">Documented Scoring Rubric</span>
+                              <p>{gradeResult.documented_rubric.formula}</p>
+                              <p className="text-zinc-400">{gradeResult.documented_rubric.notes}</p>
+                            </div>
+                          )}
                         </div>
                       );
-                    })}
-                  </div>
-                </div>
-              )}
+                    })()}
 
-              {/* Interview Monitoring Summary (Authentic Browser Telemetry, Separate from Assessment Scores) */}
-              {gradeResult.proctoring_report && (
-                <div data-testid="monitoring-summary-section" className="space-y-3 pt-3 border-t border-zinc-800">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] uppercase font-bold tracking-widest text-purple-400 font-mono">
-                      Interview Monitoring Summary (Browser MediaPipe &amp; Session Telemetry)
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-700 text-zinc-200 font-mono text-[10px] font-bold uppercase">
-                        Status: {gradeResult.proctoring_report.monitoring_status || 'unavailable'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-700 text-cyan-300 font-mono text-[10px] font-bold">
-                        Duration: {Math.round((gradeResult.proctoring_report.monitored_duration_ms || 0) / 1000)}s
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-purple-950/60 border border-purple-700 text-purple-200 font-mono text-[10px] font-bold">
-                        {gradeResult.proctoring_report.interpretation?.integrity_status || 'Monitoring Data Unavailable'}
-                      </span>
-                    </div>
-                  </div>
+                    {/* Question-by-Question Detailed Transcript, Rubric & Marks Breakdown */}
+                    {Array.isArray(gradeResult.question_evaluations) && gradeResult.question_evaluations.length > 0 && (
+                      <div className="space-y-3 pt-3 border-t border-zinc-800">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] uppercase font-bold tracking-widest text-cyan-400 font-mono">
+                            Question-by-Question Evaluation ({gradeResult.question_evaluations.length} Questions)
+                          </span>
+                          {gradeResult.coding_execution_capabilities && (
+                            <span className="text-[9px] font-mono text-amber-300 bg-amber-950/50 border border-amber-800/60 px-2 py-0.5 rounded">
+                              Coding: Static AST &amp; Complexity Rubric (No Live Sandbox)
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+                          {gradeResult.question_evaluations.map((qe: any, idx: number) => {
+                            const status = qe.answer_status || (!qe.is_answered ? 'unanswered' : qe.score >= 70 ? 'correct' : qe.score >= 35 ? 'partially_correct' : 'incorrect');
+                            const awarded = qe.marks_awarded ?? qe.score ?? 0;
+                            const deducted = qe.marks_deducted ?? (100 - awarded);
+                            const statusBadge =
+                              status === 'correct'
+                                ? 'bg-emerald-950/70 border-emerald-600 text-emerald-300'
+                                : status === 'partially_correct'
+                                  ? 'bg-amber-950/70 border-amber-600 text-amber-300'
+                                  : status === 'incorrect'
+                                    ? 'bg-rose-950/70 border-rose-600 text-rose-300'
+                                    : 'bg-zinc-800 border-zinc-700 text-zinc-400';
+                            return (
+                              <div key={qe.question_id || idx} className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2 text-xs">
+                                <div className="flex items-start justify-between gap-2 flex-wrap">
+                                  <div className="font-bold text-zinc-100">
+                                    <span className="text-cyan-400 font-mono mr-1.5">{qe.question_id || `Q${idx + 1}`}</span>
+                                    <span className="text-zinc-400 text-[10px] font-mono mr-2">[{qe.round}]</span>
+                                    {qe.question_text || qe.canonical_title}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
+                                    <span className={`px-2 py-0.5 rounded border uppercase font-bold ${statusBadge}`}>
+                                      {status.replace('_', ' ')}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-emerald-950/50 border border-emerald-800 text-emerald-300 font-bold">
+                                      +{awarded} Marks
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-rose-950/50 border border-rose-800 text-rose-300 font-bold">
+                                      -{deducted} Deducted
+                                    </span>
+                                  </div>
+                                </div>
 
-                  {gradeResult.proctoring_report.monitoring_status === 'unavailable' &&
-                    (!gradeResult.proctoring_report.observed_events?.event_timeline ||
-                      gradeResult.proctoring_report.observed_events.event_timeline.length === 0) ? (
-                    <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-700/60 text-amber-200 text-xs">
-                      Monitoring data unavailable — {gradeResult.proctoring_report.monitoring_unavailable_reason || 'No camera or MediaPipe telemetry events were recorded for this session.'}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
-                      {/* Column 1: Observed Counts & Interruptions */}
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1.5">
-                        <span className="text-[9px] font-mono uppercase font-bold text-cyan-400 block">
-                          1. Observed Hardware &amp; Face Visibility Events
-                        </span>
-                        <div className="grid grid-cols-2 gap-1 text-zinc-300 font-mono text-[10px]">
-                          <span>Camera / Mic Permission:</span>
-                          <span className="text-white font-bold">
-                            {gradeResult.proctoring_report.observed_events?.camera_permission} / {gradeResult.proctoring_report.observed_events?.microphone_permission || 'unknown'}
-                          </span>
-                          <span>Face Visibility Checks:</span>
-                          <span className="text-emerald-400 font-bold">{gradeResult.proctoring_report.observed_events?.face_present_checks ?? 0}</span>
-                          <span>Face Absence Intervals:</span>
-                          <span className="text-amber-400 font-bold">
-                            {gradeResult.proctoring_report.observed_events?.face_missing_count ?? 0} ({Math.round((gradeResult.proctoring_report.observed_events?.face_missing_duration_ms || 0) / 1000)}s)
-                          </span>
-                          <span>Multiple Faces Events:</span>
-                          <span className="text-rose-400 font-bold">{gradeResult.proctoring_report.observed_events?.multiple_faces_count ?? 0}</span>
-                          <span>Sustained Head Orientation:</span>
-                          <span className="text-zinc-200 font-bold">
-                            {gradeResult.proctoring_report.observed_events?.head_movement_count ?? 0} (L:{gradeResult.proctoring_report.observed_events?.head_orientation_counts?.left ?? 0} R:{gradeResult.proctoring_report.observed_events?.head_orientation_counts?.right ?? 0} D:{gradeResult.proctoring_report.observed_events?.head_orientation_counts?.down ?? 0})
-                          </span>
-                          <span>Tab Visibility Changes:</span>
-                          <span className="text-amber-400 font-bold">
-                            {gradeResult.proctoring_report.observed_events?.tab_switch_count ?? 0} ({Math.round((gradeResult.proctoring_report.observed_events?.tab_hidden_duration_ms || 0) / 1000)}s)
-                          </span>
-                          <span>Camera / Mic Interruptions:</span>
-                          <span className="text-zinc-200 font-bold">
-                            {gradeResult.proctoring_report.observed_events?.camera_disconnect_count ?? 0} cam / {gradeResult.proctoring_report.observed_events?.mic_interruptions ?? 0} mic
-                          </span>
-                          <span>Inference Errors (Separate):</span>
-                          <span className="text-zinc-400 font-bold">{gradeResult.proctoring_report.observed_events?.inference_error_count ?? 0}</span>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-[11px]">
+                                  <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800">
+                                    <span className="font-mono text-[9px] uppercase font-bold text-zinc-400 block mb-1">Candidate Response / Transcript:</span>
+                                    <p className="text-zinc-200 whitespace-pre-wrap break-words">
+                                      {qe.candidate_answer ? `"${qe.candidate_answer}"` : <span className="italic text-zinc-500">No response recorded (Unanswered)</span>}
+                                    </p>
+                                    {qe.submitted_code && (
+                                      <pre className="mt-2 p-2 rounded bg-zinc-950 border border-zinc-800 text-[10px] font-mono text-cyan-300 overflow-x-auto">
+                                        {qe.submitted_code}
+                                      </pre>
+                                    )}
+                                    {qe.code_execution_result && (
+                                      <div className="mt-1.5 p-2 rounded bg-zinc-950 border border-zinc-800 text-[10px] font-mono">
+                                        <span className={qe.code_execution_result.status === 'passed' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                                          [{qe.code_execution_result.language?.toUpperCase()} Execution: {qe.code_execution_result.status?.toUpperCase()}]
+                                        </span>
+                                        {qe.code_execution_result.output && (
+                                          <div className="text-zinc-300 mt-0.5">{qe.code_execution_result.output}</div>
+                                        )}
+                                        {qe.code_execution_result.error && (
+                                          <div className="text-rose-400 mt-0.5">{qe.code_execution_result.error}</div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800 space-y-1.5">
+                                    <div>
+                                      <span className="font-mono text-[9px] uppercase font-bold text-emerald-400 block">Correct-Answer Explanation &amp; Reference:</span>
+                                      <p className="text-zinc-300">{qe.expected_answer_summary || "Core domain engineering concepts and trade-off analysis."}</p>
+                                    </div>
+                                    {(typeof qe.technical_accuracy === 'number' || typeof qe.answer_relevance === 'number') && (
+                                      <div className="flex flex-wrap gap-2 text-[9px] font-mono text-zinc-300 pt-1">
+                                        <span className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800">
+                                          Tech Accuracy: <strong>{qe.technical_accuracy ?? qe.score}%</strong>
+                                        </span>
+                                        <span className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800">
+                                          Relevance: <strong>{qe.answer_relevance ?? 0}%</strong>
+                                        </span>
+                                      </div>
+                                    )}
+                                    {Array.isArray(qe.missing_concepts) && qe.missing_concepts.length > 0 && (
+                                      <div>
+                                        <span className="font-mono text-[9px] uppercase font-bold text-rose-400 block">What Was Missed:</span>
+                                        <p className="text-rose-200/90">{qe.missing_concepts.join('; ')}</p>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
+                    )}
 
-                      {/* Column 2: Summary, Limitations & Practice Notes */}
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2">
-                        <span className="text-[9px] font-mono uppercase font-bold text-amber-400 block">
-                          2. Monitoring Context, Limitations &amp; Notes
-                        </span>
-                        <p className="text-zinc-200 text-[11px] leading-relaxed">
-                          {gradeResult.proctoring_report.interpretation?.practice_feedback_summary || gradeResult.proctoring_report.interpretation?.summary}
-                        </p>
-                        {Array.isArray(gradeResult.proctoring_report.interpretation?.limitations) && (
-                          <ul className="space-y-1 text-[10px] text-zinc-400 list-disc pl-4">
-                            {gradeResult.proctoring_report.interpretation.limitations.map((lim: string, i: number) => (
-                              <li key={i}>{lim}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Timestamped Monitoring Event History */}
-                  {Array.isArray(gradeResult.proctoring_report.observed_events?.event_timeline) &&
-                    gradeResult.proctoring_report.observed_events.event_timeline.length > 0 && (
-                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1.5">
-                      <span className="text-[9px] font-mono uppercase font-bold text-zinc-400 block">
-                        Timestamped Monitoring Event History ({gradeResult.proctoring_report.observed_events.event_timeline.length})
-                      </span>
-                      <div className="max-h-28 overflow-y-auto space-y-1 font-mono text-[10px]">
-                        {gradeResult.proctoring_report.observed_events.event_timeline.map((ev: any, idx: number) => (
-                          <div key={idx} className="flex items-start justify-between gap-2 text-zinc-300 border-b border-zinc-900 pb-0.5">
-                            <span className="text-cyan-400 shrink-0">{ev.iso_time ? ev.iso_time.slice(11, 19) : ev.timestamp}</span>
-                            <span className="font-bold text-white shrink-0">{ev.event_type}</span>
-                            <span className="text-zinc-400 truncate flex-1 text-right">{ev.details}</span>
+                    {/* Interview Monitoring Summary (Authentic Browser Telemetry, Separate from Assessment Scores) */}
+                    {gradeResult.proctoring_report && (
+                      <div data-testid="monitoring-summary-section" className="space-y-3 pt-3 border-t border-zinc-800">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] uppercase font-bold tracking-widest text-purple-400 font-mono">
+                            Interview Monitoring Summary (Browser MediaPipe &amp; Session Telemetry)
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-700 text-zinc-200 font-mono text-[10px] font-bold uppercase">
+                              Status: {gradeResult.proctoring_report.monitoring_status || 'unavailable'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-700 text-cyan-300 font-mono text-[10px] font-bold">
+                              Duration: {Math.round((gradeResult.proctoring_report.monitored_duration_ms || 0) / 1000)}s
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-purple-950/60 border border-purple-700 text-purple-200 font-mono text-[10px] font-bold">
+                              {gradeResult.proctoring_report.interpretation?.integrity_status || 'Monitoring Data Unavailable'}
+                            </span>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
+                        </div>
 
-              {/* Strengths & Weaknesses checklists */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-zinc-800">
-                
-                {/* Strengths */}
-                <div className="space-y-2">
-                  <span className="text-[9px] uppercase font-bold tracking-widest text-emerald-500 font-mono block">Top Identified Strengths:</span>
-                  <div className="space-y-1.5">
-                    {gradeResult.top_3_strengths?.map((str: string, index: number) => (
-                      <div key={index} className="flex gap-2 items-start text-[11px] text-zinc-300">
-                        <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full shrink-0 mt-1.5" />
-                        <span>{str}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                        {gradeResult.proctoring_report.monitoring_status === 'unavailable' &&
+                          (!gradeResult.proctoring_report.observed_events?.event_timeline ||
+                            gradeResult.proctoring_report.observed_events.event_timeline.length === 0) ? (
+                          <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-700/60 text-amber-200 text-xs">
+                            Monitoring data unavailable — {gradeResult.proctoring_report.monitoring_unavailable_reason || 'No camera or MediaPipe telemetry events were recorded for this session.'}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                            {/* Column 1: Observed Counts & Interruptions */}
+                            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1.5">
+                              <span className="text-[9px] font-mono uppercase font-bold text-cyan-400 block">
+                                1. Observed Hardware &amp; Face Visibility Events
+                              </span>
+                              <div className="grid grid-cols-2 gap-1 text-zinc-300 font-mono text-[10px]">
+                                <span>Camera / Mic Permission:</span>
+                                <span className="text-white font-bold">
+                                  {gradeResult.proctoring_report.observed_events?.camera_permission} / {gradeResult.proctoring_report.observed_events?.microphone_permission || 'unknown'}
+                                </span>
+                                <span>Face Visibility Checks:</span>
+                                <span className="text-emerald-400 font-bold">{gradeResult.proctoring_report.observed_events?.face_present_checks ?? 0}</span>
+                                <span>Face Absence Intervals:</span>
+                                <span className="text-amber-400 font-bold">
+                                  {gradeResult.proctoring_report.observed_events?.face_missing_count ?? 0} ({Math.round((gradeResult.proctoring_report.observed_events?.face_missing_duration_ms || 0) / 1000)}s)
+                                </span>
+                                <span>Multiple Faces Events:</span>
+                                <span className="text-rose-400 font-bold">{gradeResult.proctoring_report.observed_events?.multiple_faces_count ?? 0}</span>
+                                <span>Sustained Head Orientation:</span>
+                                <span className="text-zinc-200 font-bold">
+                                  {gradeResult.proctoring_report.observed_events?.head_movement_count ?? 0} (L:{gradeResult.proctoring_report.observed_events?.head_orientation_counts?.left ?? 0} R:{gradeResult.proctoring_report.observed_events?.head_orientation_counts?.right ?? 0} D:{gradeResult.proctoring_report.observed_events?.head_orientation_counts?.down ?? 0})
+                                </span>
+                                <span>Tab Visibility Changes:</span>
+                                <span className="text-amber-400 font-bold">
+                                  {gradeResult.proctoring_report.observed_events?.tab_switch_count ?? 0} ({Math.round((gradeResult.proctoring_report.observed_events?.tab_hidden_duration_ms || 0) / 1000)}s)
+                                </span>
+                                <span>Camera / Mic Interruptions:</span>
+                                <span className="text-zinc-200 font-bold">
+                                  {gradeResult.proctoring_report.observed_events?.camera_disconnect_count ?? 0} cam / {gradeResult.proctoring_report.observed_events?.mic_interruptions ?? 0} mic
+                                </span>
+                                <span>Inference Errors (Separate):</span>
+                                <span className="text-zinc-400 font-bold">{gradeResult.proctoring_report.observed_events?.inference_error_count ?? 0}</span>
+                              </div>
+                            </div>
 
-                {/* Weaknesses */}
-                <div className="space-y-2">
-                  <span className="text-[9px] uppercase font-bold tracking-widest text-rose-500 font-mono block">Action items for improvement:</span>
-                  <div className="space-y-1.5">
-                    {gradeResult.top_3_weak_areas?.map((weak: string, index: number) => (
-                      <div key={index} className="flex gap-2 items-start text-[11px] text-zinc-300">
-                        <span className="w-1.5 h-1.5 bg-rose-500 rounded-full shrink-0 mt-1.5" />
-                        <span>{weak}</span>
+                            {/* Column 2: Summary, Limitations & Practice Notes */}
+                            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2">
+                              <span className="text-[9px] font-mono uppercase font-bold text-amber-400 block">
+                                2. Monitoring Context, Limitations &amp; Notes
+                              </span>
+                              <p className="text-zinc-200 text-[11px] leading-relaxed">
+                                {gradeResult.proctoring_report.interpretation?.practice_feedback_summary || gradeResult.proctoring_report.interpretation?.summary}
+                              </p>
+                              {Array.isArray(gradeResult.proctoring_report.interpretation?.limitations) && (
+                                <ul className="space-y-1 text-[10px] text-zinc-400 list-disc pl-4">
+                                  {gradeResult.proctoring_report.interpretation.limitations.map((lim: string, i: number) => (
+                                    <li key={i}>{lim}</li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Timestamped Monitoring Event History */}
+                        {Array.isArray(gradeResult.proctoring_report.observed_events?.event_timeline) &&
+                          gradeResult.proctoring_report.observed_events.event_timeline.length > 0 && (
+                            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1.5">
+                              <span className="text-[9px] font-mono uppercase font-bold text-zinc-400 block">
+                                Timestamped Monitoring Event History ({gradeResult.proctoring_report.observed_events.event_timeline.length})
+                              </span>
+                              <div className="max-h-28 overflow-y-auto space-y-1 font-mono text-[10px]">
+                                {gradeResult.proctoring_report.observed_events.event_timeline.map((ev: any, idx: number) => (
+                                  <div key={idx} className="flex items-start justify-between gap-2 text-zinc-300 border-b border-zinc-900 pb-0.5">
+                                    <span className="text-cyan-400 shrink-0">{ev.iso_time ? ev.iso_time.slice(11, 19) : ev.timestamp}</span>
+                                    <span className="font-bold text-white shrink-0">{ev.event_type}</span>
+                                    <span className="text-zinc-400 truncate flex-1 text-right">{ev.details}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                       </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              
-              {/* Personalized Improvement Plan */}
-              {gradeResult.personalized_improvement_plan && gradeResult.personalized_improvement_plan.length > 0 && (
-                <div className="space-y-2 pt-4 border-t border-zinc-800">
-                  <span className="text-[9px] uppercase font-bold tracking-widest text-indigo-400 font-mono block">Personalized Improvement Plan:</span>
-                  <div className="space-y-2">
-                    {gradeResult.personalized_improvement_plan.map((plan: any, i: number) => (
-                      <div key={i} className="bg-indigo-950/20 border border-indigo-900/50 p-3 rounded-lg text-[10px]">
-                        <div className="font-bold text-indigo-300 mb-1">{plan.area}</div>
-                        <div className="text-zinc-300 grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
-                          <span className="font-mono text-zinc-400 font-bold">Problem:</span> <span>{plan.problem_observed}</span>
-                          <span className="font-mono text-zinc-400 font-bold">Fix:</span> <span>{plan.how_to_fix}</span>
-                          <span className="font-mono text-zinc-400 font-bold">Resource:</span> <span>{plan.resource} ({plan.timeline})</span>
+                    )}
+
+                    {/* Strengths & Weaknesses checklists */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-zinc-800">
+
+                      {/* Strengths */}
+                      <div className="space-y-2">
+                        <span className="text-[9px] uppercase font-bold tracking-widest text-emerald-500 font-mono block">Top Identified Strengths:</span>
+                        <div className="space-y-1.5">
+                          {gradeResult.top_3_strengths?.map((str: string, index: number) => (
+                            <div key={index} className="flex gap-2 items-start text-[11px] text-zinc-300">
+                              <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full shrink-0 mt-1.5" />
+                              <span>{str}</span>
+                            </div>
+                          ))}
                         </div>
                       </div>
-                    ))}
-                  </div>
+
+                      {/* Weaknesses */}
+                      <div className="space-y-2">
+                        <span className="text-[9px] uppercase font-bold tracking-widest text-rose-500 font-mono block">Action items for improvement:</span>
+                        <div className="space-y-1.5">
+                          {gradeResult.top_3_weak_areas?.map((weak: string, index: number) => (
+                            <div key={index} className="flex gap-2 items-start text-[11px] text-zinc-300">
+                              <span className="w-1.5 h-1.5 bg-rose-500 rounded-full shrink-0 mt-1.5" />
+                              <span>{weak}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Personalized Improvement Plan */}
+                    {gradeResult.personalized_improvement_plan && gradeResult.personalized_improvement_plan.length > 0 && (
+                      <div className="space-y-2 pt-4 border-t border-zinc-800">
+                        <span className="text-[9px] uppercase font-bold tracking-widest text-indigo-400 font-mono block">Personalized Improvement Plan:</span>
+                        <div className="space-y-2">
+                          {gradeResult.personalized_improvement_plan.map((plan: any, i: number) => (
+                            <div key={i} className="bg-indigo-950/20 border border-indigo-900/50 p-3 rounded-lg text-[10px]">
+                              <div className="font-bold text-indigo-300 mb-1">{plan.area}</div>
+                              <div className="text-zinc-300 grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
+                                <span className="font-mono text-zinc-400 font-bold">Problem:</span> <span>{plan.problem_observed}</span>
+                                <span className="font-mono text-zinc-400 font-bold">Fix:</span> <span>{plan.how_to_fix}</span>
+                                <span className="font-mono text-zinc-400 font-bold">Resource:</span> <span>{plan.resource} ({plan.timeline})</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        onClick={() => {
+                          setGradeResult(null);
+                          navigate('/?tab=roadmap');
+                        }}
+                        className="w-full py-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl font-bold uppercase text-xs tracking-wider cursor-pointer shadow-md transition-all text-center block"
+                      >
+                        Update Career Roadmap from Assessment
+                      </button>
+                      <button
+                        onClick={() => {
+                          setGradeResult(null);
+                          navigate('/');
+                        }}
+                        className="w-full py-4 bg-cyan-500 hover:bg-cyan-600 text-zinc-950 rounded-xl font-bold uppercase text-xs tracking-wider cursor-pointer shadow-md transition-all text-center block"
+                      >
+                        Return to Dashboard
+                      </button>
+                    </div>
+                  </motion.div>
                 </div>
               )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  onClick={() => {
-                    setGradeResult(null);
-                    navigate('/?tab=roadmap');
-                  }}
-                  className="w-full py-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl font-bold uppercase text-xs tracking-wider cursor-pointer shadow-md transition-all text-center block"
-                >
-                  Update Career Roadmap from Assessment
-                </button>
-                <button
-                  onClick={() => {
-                    setGradeResult(null);
-                    navigate('/');
-                  }}
-                  className="w-full py-4 bg-cyan-500 hover:bg-cyan-600 text-zinc-950 rounded-xl font-bold uppercase text-xs tracking-wider cursor-pointer shadow-md transition-all text-center block"
-                >
-                  Return to Dashboard
-                </button>
-              </div>
-            </motion.div>
+            </AnimatePresence>
           </div>
-        )}
-      </AnimatePresence>
-      </div>
 
       {/* A-Frame Scene Space Rendering */}
       {isVRActive ? (
@@ -3831,10 +3855,6 @@ export default function Interview() {
           secondaryInterviewer={secondaryInterviewer}
           avatarState={avatarState}
           escapeAframeText={escapeAframeText}
-          handleZoomIn={handleZoomIn}
-          handleZoomOut={handleZoomOut}
-          enterVRMode={enterVRMode}
-          enterARMode={enterARMode}
           monitorReport={monitorReport}
           loadingQuestions={loadingQuestions}
           currentQuestionIndex={currentQuestionIndex}
@@ -3856,16 +3876,25 @@ export default function Interview() {
               : false)
           )}
           vrPresentationMode={vrPresentationMode}
+          isCardboardStereo={isCardboardStereo}
           isWebXRImmersed={isWebXRImmersed}
+          lensDistortionEnabled={lensDistortionEnabled}
           monitoringStatusLabel={
             monitoringMode === 'disabled'
               ? 'Unmonitored Practice'
-              : isWebXRImmersed
+              : (isWebXRImmersed || isCardboardStereo)
                 ? 'VR Occlusion Active (Mic Active)'
                 : (isCameraOn && observerStatus.modelStatus === 'ready')
                   ? 'MediaPipe Active'
                   : 'Camera Unavailable'
           }
+          onGamepadStatusChange={(name: string | null) => setConnectedGamepadName(name)}
+          onStereoStatusChange={(st: { active: boolean; eyeSep?: number; reason?: string }) => {
+            setStereoRuntimeStatus(st);
+            if (!st.active && st.reason && isCardboardStereo) {
+              setErrorMessage(`${st.reason}. Showing fullscreen 3D view instead of stereoscopic split.`);
+            }
+          }}
           onRepeatQuestion={() => {
             const activeQ = questions[currentQuestionIndex];
             if (activeQ) speakText(activeQ.question_text || activeQ.question);
@@ -3890,18 +3919,20 @@ export default function Interview() {
             }
           }}
           onFinishInterview={handleGenerateEvaluationReport}
+          onExitHeadset={exitVRMode}
           onExitVRView={() => {
             exitVRMode();
             setIsVRActive(false);
+            const safeIdx = Math.min(currentQuestionIndex, Math.max(0, questions.length - 1));
             persistSessionProgress(
-              questions[currentQuestionIndex]?.question_id || 'Q001',
-              currentQuestionIndex + 1,
+              questions[safeIdx]?.question_id || 'Q001',
+              safeIdx + 1,
               answers,
-              false
+              questions.length > 0 && currentQuestionIndex >= questions.length
             );
           }}
           onOpenCodingEditor={() => {
-            if (isWebXRImmersed) {
+            if (isWebXRImmersed || isCardboardStereo) {
               exitVRMode();
               setIsVRActive(false);
             } else {
@@ -3911,6 +3942,7 @@ export default function Interview() {
           onWebXRStateChange={(immersed: boolean) => {
             setIsWebXRImmersed(immersed);
             if (immersed) {
+              setIsCardboardStereo(false);
               vrHeadsetUsedRef.current = true;
               behaviorObserverRef.current?.setPausedForVR(true);
               setBehaviorLogs(prev => [
@@ -3929,476 +3961,476 @@ export default function Interview() {
 
       ) : (
         <div className="min-h-screen w-full bg-[#f8fafc] flex flex-col z-20 pointer-events-auto overflow-y-auto">
-          {/* 1. Dynamic Header matching reference image */}
-          <InterviewHeader
-            company={targetCompany}
-            role={targetRole}
-            setId={activeSetId}
-            currentQuestionIndex={currentQuestionIndex}
-            totalQuestions={questions.length}
-            timeLeft={timeLeft}
-            isLiveConnected={geminiLiveClient?.isConnected() ?? false}
-            onEndInterview={handleEndInterview}
-            onSwitchToVR={() => {
-              setIsVRActive(true);
-              persistSessionProgress(
-                questions[currentQuestionIndex]?.question_id || 'Q001',
-                currentQuestionIndex + 1,
-                answers,
-                false
-              );
-            }}
-          />
+            {/* 1. Dynamic Header matching reference image */}
+            <InterviewHeader
+              company={targetCompany}
+              role={targetRole}
+              setId={activeSetId}
+              currentQuestionIndex={currentQuestionIndex}
+              totalQuestions={questions.length}
+              timeLeft={timeLeft}
+              isLiveConnected={geminiLiveClient?.isConnected() ?? false}
+              onEndInterview={handleEndInterview}
+              onSwitchToVR={() => {
+                setIsVRActive(true);
+                persistSessionProgress(
+                  questions[currentQuestionIndex]?.question_id || 'Q001',
+                  currentQuestionIndex + 1,
+                  answers,
+                  false
+                );
+              }}
+            />
 
-          {/* 2. Main 3-Column Responsive Grid matching reference image visual hierarchy */}
-          <main className="flex-1 p-4 md:p-6 max-w-[1600px] w-full mx-auto grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-            {/* LEFT COLUMN: AI Interviewer Avatar + Audio Waveform & Status */}
-            <div className="xl:col-span-3 flex flex-col gap-4">
-              <AIInterviewerCard
-                isSpeaking={isSpeaking}
-                avatarState={avatarState}
-                company={targetCompany}
-                onToggleSpeaking={handleToggleSpeaking}
-                onReplayVoice={() => {
-                  const activeQ = questions[currentQuestionIndex];
-                  if (activeQ) {
-                    const qText = activeQ.question_text || activeQ.question;
-                    speakText(qText);
-                  }
-                }}
-              />
+            {/* 2. Main 3-Column Responsive Grid matching reference image visual hierarchy */}
+            <main className="flex-1 p-4 md:p-6 max-w-[1600px] w-full mx-auto grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+              {/* LEFT COLUMN: AI Interviewer Avatar + Audio Waveform & Status */}
+              <div className="xl:col-span-3 flex flex-col gap-4">
+                <AIInterviewerCard
+                  isSpeaking={isSpeaking}
+                  avatarState={avatarState}
+                  company={targetCompany}
+                  onToggleSpeaking={handleToggleSpeaking}
+                  onReplayVoice={() => {
+                    const activeQ = questions[currentQuestionIndex];
+                    if (activeQ) {
+                      const qText = activeQ.question_text || activeQ.question;
+                      speakText(qText);
+                    }
+                  }}
+                />
 
-              {/* Optional Candidate Live Webcam Stream */}
-              {isCameraOn && (
-                <div className="w-full bg-white border border-gray-200/90 rounded-2xl p-3 shadow-xs relative overflow-hidden">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-bold text-gray-700 uppercase tracking-wider flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                      Candidate Camera
-                    </span>
-                  </div>
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className="w-full rounded-xl aspect-video object-cover bg-gray-900 border border-gray-200"
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* MIDDLE COLUMN: Question Card + Dual Separate Transcripts + Voice Controls */}
-            <div className="xl:col-span-6 flex flex-col gap-5">
-              {currentQuestionIndex < questions.length ? (
-                <>
-                  {/* Canonical Question Card with Metadata & Source Provenance */}
-                  <CanonicalQuestionCard
-                    question={questions[currentQuestionIndex]}
-                    index={currentQuestionIndex}
-                    totalQuestions={questions.length}
-                    role={targetRole}
-                    company={targetCompany}
-                    selectedOption={inputText}
-                    onSelectOption={(opt) => {
-                      setInputText(opt);
-                      setLiveFinalTranscript(opt);
-                    }}
-                    codeValue={codeAnswers[questions[currentQuestionIndex]?.question_id] || '// Write your code here...'}
-                    codeExecutionResult={codeExecutionResults[questions[currentQuestionIndex]?.question_id]}
-                    onCodeExecutionResult={(execRes) => {
-                      const qId = questions[currentQuestionIndex]?.question_id;
-                      if (qId) {
-                        setCodeExecutionResults(prev => ({ ...prev, [qId]: execRes }));
-                      }
-                    }}
-                    onCodeChange={(val) => {
-                      const qId = questions[currentQuestionIndex]?.question_id;
-                      if (qId) {
-                        setCodeAnswers(prev => ({ ...prev, [qId]: val }));
-                      }
-                    }}
-                    onSubmitCode={() => {
-                      const qId = questions[currentQuestionIndex]?.question_id;
-                      const rawCode = (qId && codeAnswers[qId]) ? codeAnswers[qId].replace(/\/\/\s*Write your code here\.*/gi, '').trim() : '';
-                      const spokenOrTyped = (liveFinalTranscript + ' ' + liveInterimTranscript).trim() || inputText.trim();
-                      const submission = spokenOrTyped || (rawCode ? `[Code Submission]\n${rawCode}` : '');
-                      if (submission) {
-                        handleUserMessage(submission);
-                      }
-                    }}
-                  />
-
-                  {/* Dual Separate Transcripts: AI Spoken Transcript vs Candidate Live Speech Transcript */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Left: AI Spoken Transcript Only */}
-                    <AITranscriptCard
-                      spokenText={aiSpeech || questions[currentQuestionIndex]?.question_text || questions[currentQuestionIndex]?.question || ""}
-                      duration="00:00 - 00:08"
-                      isSpeaking={isSpeaking}
-                    />
-
-                    {/* Right: Candidate Live Speech Transcript Only */}
-                    <CandidateTranscriptCard
-                      liveTranscript={liveFinalTranscript}
-                      interimTranscript={liveInterimTranscript}
-                      isMicOn={isMicOn}
-                      duration="00:00 - 00:14"
-                    />
-                  </div>
-
-                  {/* Dynamic Voice Controls & Action Submissions */}
-                  <VoiceControls
-                    isMicOn={isMicOn}
-                    onToggleMic={toggleListen}
-                    isCameraOn={isCameraOn}
-                    onToggleCamera={toggleCamera}
-                    onSubmitAnswer={() => {
-                      const qId = questions[currentQuestionIndex]?.question_id;
-                      const rawCode = (qId && codeAnswers[qId]) ? codeAnswers[qId].replace(/\/\/\s*Write your code here\.*/gi, '').trim() : '';
-                      const ans = (liveFinalTranscript + ' ' + liveInterimTranscript).trim() || inputText.trim() || (rawCode ? `[Code Submission]\n${rawCode}` : '');
-                      if (ans) {
-                        handleUserMessage(ans);
-                      }
-                    }}
-                    canSubmit={Boolean(
-                      (liveFinalTranscript + ' ' + liveInterimTranscript).trim() ||
-                      inputText.trim() ||
-                      ((questions[currentQuestionIndex]?.question_id && codeAnswers[questions[currentQuestionIndex]?.question_id])
-                        ? codeAnswers[questions[currentQuestionIndex]?.question_id].replace(/\/\/\s*Write your code here\.*/gi, '').trim().length > 0
-                        : false)
-                    )}
-                    inputText={inputText}
-                    onInputTextChange={(val) => {
-                      setInputText(val);
-                      setLiveFinalTranscript(val);
-                    }}
-                    disabled={loadingQuestions || isEvaluatingAnswer}
-                  />
-                </>
-              ) : (
-                /* Completed State Screen */
-                <div className="w-full bg-white border border-gray-200/90 rounded-2xl p-10 shadow-xs flex flex-col items-center justify-center text-center space-y-5">
-                  <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shadow-xs">
-                    <CheckCircle className="w-8 h-8" />
-                  </div>
-                  <div>
-                    <h2 className="text-2xl font-black text-gray-900 tracking-tight">
-                      Interview Concluded
-                    </h2>
-                    <p className="text-sm text-gray-600 max-w-md mx-auto mt-2 leading-relaxed">
-                      You have answered all {questions.length} canonical interview questions. Click below to evaluate your responses against the engineering rubrics and view your placement report.
-                    </p>
-                  </div>
-
-                  {assessmentError && (
-                    <div className="w-full max-w-md p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs text-left flex items-start gap-2.5">
-                      <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                      <div className="flex-1">
-                        <span className="font-bold block">Assessment Error</span>
-                        <span>{assessmentError}</span>
-                      </div>
+                {/* Optional Candidate Live Webcam Stream */}
+                {isCameraOn && (
+                  <div className="w-full bg-white border border-gray-200/90 rounded-2xl p-3 shadow-xs relative overflow-hidden">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[11px] font-bold text-gray-700 uppercase tracking-wider flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                        Candidate Camera
+                      </span>
                     </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-center gap-3">
-                    <button
-                      type="button"
-                      disabled={isGrading}
-                      onClick={handleGenerateEvaluationReport}
-                      className="py-3.5 px-8 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 active:scale-95 text-white text-xs font-bold uppercase tracking-wider shadow-md transition-all flex items-center gap-2 cursor-pointer"
-                    >
-                      {isGrading ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Evaluating Answers &amp; Generating Report...</span>
-                        </>
-                      ) : (
-                        <>
-                          <ClipboardCheck className="w-4 h-4" />
-                          <span>{assessmentError ? 'Retry Final Report Assessment' : 'Assess & View Final Report'}</span>
-                        </>
-                      )}
-                    </button>
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="w-full rounded-xl aspect-video object-cover bg-gray-900 border border-gray-200"
+                    />
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
 
-            {/* RIGHT COLUMN: Dynamic Canonical Question Queue Grouped By Rounds */}
-            <div className="xl:col-span-3 flex flex-col h-[calc(100vh-110px)] sticky top-20">
-              <QuestionQueue
-                questions={questions}
-                currentQuestionIndex={currentQuestionIndex}
-                answers={answers}
-                onSelectQuestion={handleSelectQuestion}
-              />
-            </div>
-          </main>
-        </div>
-      )}
-    </div>
-  );
+              {/* MIDDLE COLUMN: Question Card + Dual Separate Transcripts + Voice Controls */}
+              <div className="xl:col-span-6 flex flex-col gap-5">
+                {currentQuestionIndex < questions.length ? (
+                  <>
+                    {/* Canonical Question Card with Metadata & Source Provenance */}
+                    <CanonicalQuestionCard
+                      question={questions[currentQuestionIndex]}
+                      index={currentQuestionIndex}
+                      totalQuestions={questions.length}
+                      role={targetRole}
+                      company={targetCompany}
+                      selectedOption={inputText}
+                      onSelectOption={(opt) => {
+                        setInputText(opt);
+                        setLiveFinalTranscript(opt);
+                      }}
+                      codeValue={codeAnswers[questions[currentQuestionIndex]?.question_id] || '// Write your code here...'}
+                      codeExecutionResult={codeExecutionResults[questions[currentQuestionIndex]?.question_id]}
+                      onCodeExecutionResult={(execRes) => {
+                        const qId = questions[currentQuestionIndex]?.question_id;
+                        if (qId) {
+                          setCodeExecutionResults(prev => ({ ...prev, [qId]: execRes }));
+                        }
+                      }}
+                      onCodeChange={(val) => {
+                        const qId = questions[currentQuestionIndex]?.question_id;
+                        if (qId) {
+                          setCodeAnswers(prev => ({ ...prev, [qId]: val }));
+                        }
+                      }}
+                      onSubmitCode={() => {
+                        const qId = questions[currentQuestionIndex]?.question_id;
+                        const rawCode = (qId && codeAnswers[qId]) ? codeAnswers[qId].replace(/\/\/\s*Write your code here\.*/gi, '').trim() : '';
+                        const spokenOrTyped = (liveFinalTranscript + ' ' + liveInterimTranscript).trim() || inputText.trim();
+                        const submission = spokenOrTyped || (rawCode ? `[Code Submission]\n${rawCode}` : '');
+                        if (submission) {
+                          handleUserMessage(submission);
+                        }
+                      }}
+                    />
+
+                    {/* Dual Separate Transcripts: AI Spoken Transcript vs Candidate Live Speech Transcript */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Left: AI Spoken Transcript Only */}
+                      <AITranscriptCard
+                        spokenText={aiSpeech || questions[currentQuestionIndex]?.question_text || questions[currentQuestionIndex]?.question || ""}
+                        duration="00:00 - 00:08"
+                        isSpeaking={isSpeaking}
+                      />
+
+                      {/* Right: Candidate Live Speech Transcript Only */}
+                      <CandidateTranscriptCard
+                        liveTranscript={liveFinalTranscript}
+                        interimTranscript={liveInterimTranscript}
+                        isMicOn={isMicOn}
+                        duration="00:00 - 00:14"
+                      />
+                    </div>
+
+                    {/* Dynamic Voice Controls & Action Submissions */}
+                    <VoiceControls
+                      isMicOn={isMicOn}
+                      onToggleMic={toggleListen}
+                      isCameraOn={isCameraOn}
+                      onToggleCamera={toggleCamera}
+                      onSubmitAnswer={() => {
+                        const qId = questions[currentQuestionIndex]?.question_id;
+                        const rawCode = (qId && codeAnswers[qId]) ? codeAnswers[qId].replace(/\/\/\s*Write your code here\.*/gi, '').trim() : '';
+                        const ans = (liveFinalTranscript + ' ' + liveInterimTranscript).trim() || inputText.trim() || (rawCode ? `[Code Submission]\n${rawCode}` : '');
+                        if (ans) {
+                          handleUserMessage(ans);
+                        }
+                      }}
+                      canSubmit={Boolean(
+                        (liveFinalTranscript + ' ' + liveInterimTranscript).trim() ||
+                        inputText.trim() ||
+                        ((questions[currentQuestionIndex]?.question_id && codeAnswers[questions[currentQuestionIndex]?.question_id])
+                          ? codeAnswers[questions[currentQuestionIndex]?.question_id].replace(/\/\/\s*Write your code here\.*/gi, '').trim().length > 0
+                          : false)
+                      )}
+                      inputText={inputText}
+                      onInputTextChange={(val) => {
+                        setInputText(val);
+                        setLiveFinalTranscript(val);
+                      }}
+                      disabled={loadingQuestions || isEvaluatingAnswer}
+                    />
+                  </>
+                ) : (
+                  /* Completed State Screen */
+                  <div className="w-full bg-white border border-gray-200/90 rounded-2xl p-10 shadow-xs flex flex-col items-center justify-center text-center space-y-5">
+                    <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shadow-xs">
+                      <CheckCircle className="w-8 h-8" />
+                    </div>
+                    <div>
+                      <h2 className="text-2xl font-black text-gray-900 tracking-tight">
+                        Interview Concluded
+                      </h2>
+                      <p className="text-sm text-gray-600 max-w-md mx-auto mt-2 leading-relaxed">
+                        You have answered all {questions.length} canonical interview questions. Click below to evaluate your responses against the engineering rubrics and view your placement report.
+                      </p>
+                    </div>
+
+                    {assessmentError && (
+                      <div className="w-full max-w-md p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs text-left flex items-start gap-2.5">
+                        <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                        <div className="flex-1">
+                          <span className="font-bold block">Assessment Error</span>
+                          <span>{assessmentError}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-center gap-3">
+                      <button
+                        type="button"
+                        disabled={isGrading}
+                        onClick={handleGenerateEvaluationReport}
+                        className="py-3.5 px-8 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 active:scale-95 text-white text-xs font-bold uppercase tracking-wider shadow-md transition-all flex items-center gap-2 cursor-pointer"
+                      >
+                        {isGrading ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Evaluating Answers &amp; Generating Report...</span>
+                          </>
+                        ) : (
+                          <>
+                            <ClipboardCheck className="w-4 h-4" />
+                            <span>{assessmentError ? 'Retry Final Report Assessment' : 'Assess & View Final Report'}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* RIGHT COLUMN: Dynamic Canonical Question Queue Grouped By Rounds */}
+              <div className="xl:col-span-3 flex flex-col h-[calc(100vh-110px)] sticky top-20">
+                <QuestionQueue
+                  questions={questions}
+                  currentQuestionIndex={currentQuestionIndex}
+                  answers={answers}
+                  onSelectQuestion={handleSelectQuestion}
+                />
+              </div>
+            </main>
+          </div>
+        )}
+      </div>
+      );
 }
 
-// 8 robust, tailored local questions per stage matching exact 6-round schema
-function getFallbackLocalQuestions(roundType: string, role: string, company: string, skills: string) {
+      // 8 robust, tailored local questions per stage matching exact 6-round schema
+      function getFallbackLocalQuestions(roundType: string, role: string, company: string, skills: string) {
   const norm = (roundType || "").toLowerCase();
-  
-  if (norm.includes("intro") || norm.includes("self")) {
+
+      if (norm.includes("intro") || norm.includes("self")) {
     return [
       {
         id: 1,
-        question: `Welcome! Please perform a professional self-introduction, focusing on your match for the ${role} role at ${company}.`,
-        follow_up: "What is the single most unique strength you mention that sets you apart?",
-        expected_points: ["Clearly states school, primary studies, and key skillsets", "Connects background context with the target vacancy", "Mentions relevant practical project results"]
+      question: `Welcome! Please perform a professional self-introduction, focusing on your match for the ${role} role at ${company}.`,
+      follow_up: "What is the single most unique strength you mention that sets you apart?",
+      expected_points: ["Clearly states school, primary studies, and key skillsets", "Connects background context with the target vacancy", "Mentions relevant practical project results"]
       },
       {
         id: 2,
-        question: `What motivated you to transition into technology and target ${role} positions?`,
-        follow_up: "Can you name one engineering trend in this space that keeps you excited?",
-        expected_points: ["Expresses authentic interest in development and tooling", "Connects motivations with specific learning milestones", "Demonstrates alignment with career path progression"]
+      question: `What motivated you to transition into technology and target ${role} positions?`,
+      follow_up: "Can you name one engineering trend in this space that keeps you excited?",
+      expected_points: ["Expresses authentic interest in development and tooling", "Connects motivations with specific learning milestones", "Demonstrates alignment with career path progression"]
       },
       {
         id: 3,
-        question: `Which programming languages and frameworks in your resume (${skills}) do you consider your superpowers?`,
-        follow_up: "How did you adoption curves look when adopting these technologies?",
-        expected_points: ["Identifies 1 or 2 specific languages with confident description", "Highlights production use or project repository build history", "Analyzes runtime framework benefits or constraints"]
+      question: `Which programming languages and frameworks in your resume (${skills}) do you consider your superpowers?`,
+      follow_up: "How did you adoption curves look when adopting these technologies?",
+      expected_points: ["Identifies 1 or 2 specific languages with confident description", "Highlights production use or project repository build history", "Analyzes runtime framework benefits or constraints"]
       },
       {
         id: 4,
-        question: "Can you describe your favorite academic project, its target audience, and why you built it?",
-        follow_up: "How did you validate that your design resolved the key needs of the target audience?",
-        expected_points: ["Defines problem statement and target audience perfectly", "Highlights software architecture or database choice justification", "Shows user empathy and business value context"]
+      question: "Can you describe your favorite academic project, its target audience, and why you built it?",
+      follow_up: "How did you validate that your design resolved the key needs of the target audience?",
+      expected_points: ["Defines problem statement and target audience perfectly", "Highlights software architecture or database choice justification", "Shows user empathy and business value context"]
       },
       {
         id: 5,
-        question: "How do you organize your workflow and prioritize deliverables when managing multiple project deadlines?",
-        follow_up: "What tools or frameworks do you employ to keep yourself accountable?",
-        expected_points: ["Discusses scheduling methods, sprints, or prioritisation heuristics", "Shows capability to track tasks and communicate delays early", "Maintains productivity under tight deadlines"]
+      question: "How do you organize your workflow and prioritize deliverables when managing multiple project deadlines?",
+      follow_up: "What tools or frameworks do you employ to keep yourself accountable?",
+      expected_points: ["Discusses scheduling methods, sprints, or prioritisation heuristics", "Shows capability to track tasks and communicate delays early", "Maintains productivity under tight deadlines"]
       },
       {
         id: 6,
-        question: `Why did you apply to ${company} specifically? What research did you do on our product ecosystem?`,
-        follow_up: "Is there any specific product feature of ours you believe has immediate room for improvement?",
-        expected_points: ["Demonstrates genuine research on company services/insights", "Articulates how their skills directly fuel company priorities", "Brings positive constructive product recommendations"]
+      question: `Why did you apply to ${company} specifically? What research did you do on our product ecosystem?`,
+      follow_up: "Is there any specific product feature of ours you believe has immediate room for improvement?",
+      expected_points: ["Demonstrates genuine research on company services/insights", "Articulates how their skills directly fuel company priorities", "Brings positive constructive product recommendations"]
       },
       {
         id: 7,
-        question: "Tell us about a time when you had to learn an unfamiliar technical concept or API in a compressed timeframe.",
-        follow_up: "How did you ensure your quality did not suffer while racing against the clock?",
-        expected_points: ["Explains rapid assimilation strategy step-by-step", "Illustrates asking active technical questions vs isolated debugging", "Delivered functional proof-of-concept successfully"]
+      question: "Tell us about a time when you had to learn an unfamiliar technical concept or API in a compressed timeframe.",
+      follow_up: "How did you ensure your quality did not suffer while racing against the clock?",
+      expected_points: ["Explains rapid assimilation strategy step-by-step", "Illustrates asking active technical questions vs isolated debugging", "Delivered functional proof-of-concept successfully"]
       },
       {
         id: 8,
-        question: "How do you approach team collaboration when a teammate strongly disagrees with your technical design or PR?",
-        follow_up: "What criteria do you use to compromise without sacrificing codebase quality?",
-        expected_points: ["Prioritizes collaborative dialogue and code review objectivity", "Focuses on benchmarks and specifications rather than user ego", "Drives to a unified, documented agreement team-first"]
+      question: "How do you approach team collaboration when a teammate strongly disagrees with your technical design or PR?",
+      follow_up: "What criteria do you use to compromise without sacrificing codebase quality?",
+      expected_points: ["Prioritizes collaborative dialogue and code review objectivity", "Focuses on benchmarks and specifications rather than user ego", "Drives to a unified, documented agreement team-first"]
       }
-    ];
+      ];
   } else if (norm.includes("aptitude")) {
     return [
       {
         id: 1,
-        question: "A train running at the speed of 60 km/hr crosses a stationary light pole in exactly 9 seconds. What is the length of the train in meters?",
-        follow_up: "If the train had to cross a 150-meter platform instead, how much time would it take?",
-        expected_points: ["Converts speed from km/hr to m/s by multiplying by 5/18", "Uses the distance formula (Distance = Speed * Time)", "Calculates the final length correctly as 150 meters"]
+      question: "A train running at the speed of 60 km/hr crosses a stationary light pole in exactly 9 seconds. What is the length of the train in meters?",
+      follow_up: "If the train had to cross a 150-meter platform instead, how much time would it take?",
+      expected_points: ["Converts speed from km/hr to m/s by multiplying by 5/18", "Uses the distance formula (Distance = Speed * Time)", "Calculates the final length correctly as 150 meters"]
       },
       {
         id: 2,
-        question: "A system backup task can be completed by Server A in 20 minutes and by Server B in 30 minutes. If both servers work in parallel on the load, how long will it take to complete?",
-        follow_up: "If Server A breaks down after 5 minutes of combined execution, how much longer does Server B take to finish?",
-        expected_points: ["Calculates individual work rates per minute (1/20 and 1/30)", "Sums the mutual rates to get the joint processing rate (1/12)", "Calculates the total time as 12 minutes correctly"]
+      question: "A system backup task can be completed by Server A in 20 minutes and by Server B in 30 minutes. If both servers work in parallel on the load, how long will it take to complete?",
+      follow_up: "If Server A breaks down after 5 minutes of combined execution, how much longer does Server B take to finish?",
+      expected_points: ["Calculates individual work rates per minute (1/20 and 1/30)", "Sums the mutual rates to get the joint processing rate (1/12)", "Calculates the total time as 12 minutes correctly"]
       },
       {
         id: 3,
-        question: "How many unique arrangements can be made from the letters of the word 'EVALUATE'?",
-        follow_up: "How many of these arrangements start and end with a vowel?",
-        expected_points: ["Identifies total character count as 8", "Identifies duplicate characters (E repeats 2 times, A repeats 2 times)", "Applies formula 8! / (2! * 2!) to arrive at 10,080 permutations"]
+      question: "How many unique arrangements can be made from the letters of the word 'EVALUATE'?",
+      follow_up: "How many of these arrangements start and end with a vowel?",
+      expected_points: ["Identifies total character count as 8", "Identifies duplicate characters (E repeats 2 times, A repeats 2 times)", "Applies formula 8! / (2! * 2!) to arrive at 10,080 permutations"]
       },
       {
         id: 4,
-        question: "An investment model doubles its principal amount in 5 years under compound interest. In how many years will it grow to 8 times the initial principal?",
-        follow_up: "What is the equivalent annual interest rate percentage approximation?",
-        expected_points: ["Identifies that the principal becomes 2P in 5 years", "Recognizes that the factor of growth is exponential (2^3 = 8)", "Calculates target timeline as 3 * 5 = 15 years correctly"]
+      question: "An investment model doubles its principal amount in 5 years under compound interest. In how many years will it grow to 8 times the initial principal?",
+      follow_up: "What is the equivalent annual interest rate percentage approximation?",
+      expected_points: ["Identifies that the principal becomes 2P in 5 years", "Recognizes that the factor of growth is exponential (2^3 = 8)", "Calculates target timeline as 3 * 5 = 15 years correctly"]
       },
       {
         id: 5,
-        question: "Determine the pattern and select the odd one out of this logical sequence: 3, 5, 11, 14, 17, 21. Why is it the odd one?",
-        follow_up: "If you had to formulate the mathematical sequence rule, what would it be?",
-        expected_points: ["Examines numbers for prime attributes, odd properties, or differences", "Identifies 14 is the only even number or 21 is a composite", "Defines the clear logical exclusion rationale with confidence"]
+      question: "Determine the pattern and select the odd one out of this logical sequence: 3, 5, 11, 14, 17, 21. Why is it the odd one?",
+      follow_up: "If you had to formulate the mathematical sequence rule, what would it be?",
+      expected_points: ["Examines numbers for prime attributes, odd properties, or differences", "Identifies 14 is the only even number or 21 is a composite", "Defines the clear logical exclusion rationale with confidence"]
       },
       {
         id: 6,
-        question: "A laptop is sold at a 20% net profit. If both its purchase cost and sale price are reduced by Rs. 100, the profit percentage increases by 4%. What was the original cost price?",
-        follow_up: "How would you write a simple algebraic equation to solve this programmatically?",
-        expected_points: ["Sets up the initial Cost Price (CP) and Selling Price (1.20 CP)", "Constructs the new transaction equation: (1.20 CP - 100) = 1.24 * (CP - 100)", "Solves correctly to find the original Cost Price as Rs. 600"]
+      question: "A laptop is sold at a 20% net profit. If both its purchase cost and sale price are reduced by Rs. 100, the profit percentage increases by 4%. What was the original cost price?",
+      follow_up: "How would you write a simple algebraic equation to solve this programmatically?",
+      expected_points: ["Sets up the initial Cost Price (CP) and Selling Price (1.20 CP)", "Constructs the new transaction equation: (1.20 CP - 100) = 1.24 * (CP - 100)", "Solves correctly to find the original Cost Price as Rs. 600"]
       },
       {
         id: 7,
-        question: "If 12 skilled developers or 18 standard interns can construct a portal in 14 days, how many days will 8 developers and 16 interns require to construct it?",
-        follow_up: "Which resource is more cost-effective if a developer costs twice as much as an intern?",
-        expected_points: ["Establishes worker equivalency (12 Developer = 18 Intern, so 1 Dev = 1.5 Intern)", "Converts the query target into a single unit (8 Dev + 16 Intern = 12 + 16 = 28 Interns)", "Uses inverse ratio logic to calculate the solution as 9 days"]
+      question: "If 12 skilled developers or 18 standard interns can construct a portal in 14 days, how many days will 8 developers and 16 interns require to construct it?",
+      follow_up: "Which resource is more cost-effective if a developer costs twice as much as an intern?",
+      expected_points: ["Establishes worker equivalency (12 Developer = 18 Intern, so 1 Dev = 1.5 Intern)", "Converts the query target into a single unit (8 Dev + 16 Intern = 12 + 16 = 28 Interns)", "Uses inverse ratio logic to calculate the solution as 9 days"]
       },
       {
         id: 8,
-        question: "At exactly 4:15, what is the precise angle between the hour needle and the minute needle of an analog clock?",
-        follow_up: "What is the angle 15 minutes later at 4:30?",
-        expected_points: ["Uses angle formula: |30H - 5.5M| where H=4 and M=15", "Calculates base angles: Hour has moved 120 + 7.5 = 127.5 degrees", "Deducts 90 degrees of the minute hand to reach 37.5 degrees precisely"]
+      question: "At exactly 4:15, what is the precise angle between the hour needle and the minute needle of an analog clock?",
+      follow_up: "What is the angle 15 minutes later at 4:30?",
+      expected_points: ["Uses angle formula: |30H - 5.5M| where H=4 and M=15", "Calculates base angles: Hour has moved 120 + 7.5 = 127.5 degrees", "Deducts 90 degrees of the minute hand to reach 37.5 degrees precisely"]
       }
-    ];
+      ];
   } else if (norm.includes("tech")) {
     return [
       {
         id: 1,
-        question: `Explain the fundamental differences between Monolithic and microservices architectures. How do they apply to a system engineered for ${company}?`,
-        follow_up: "Under what specific traffic limits would a monolithic design be superior?",
-        expected_points: ["Defines scalability boundaries, failure isolation, and deployment modularity", "Mentions database per service vs shared persistent layer", "Discusses network latency overhead and service communication protocols"]
+      question: `Explain the fundamental differences between Monolithic and microservices architectures. How do they apply to a system engineered for ${company}?`,
+      follow_up: "Under what specific traffic limits would a monolithic design be superior?",
+      expected_points: ["Defines scalability boundaries, failure isolation, and deployment modularity", "Mentions database per service vs shared persistent layer", "Discusses network latency overhead and service communication protocols"]
       },
       {
         id: 2,
-        question: "How does the virtual DOM optimize UI rendering cycles in modern frameworks? Compare it with direct DOM manipulation.",
-        follow_up: "What is React's reconciliation algorithm, and what is its Big-O time complexity?",
-        expected_points: ["Explains batching of updates and calculating state change diffs", "Describes standard browser layout/paint pipeline bottlenecks", "Discusses why direct DOM updates are expensive on complex layers"]
+      question: "How does the virtual DOM optimize UI rendering cycles in modern frameworks? Compare it with direct DOM manipulation.",
+      follow_up: "What is React's reconciliation algorithm, and what is its Big-O time complexity?",
+      expected_points: ["Explains batching of updates and calculating state change diffs", "Describes standard browser layout/paint pipeline bottlenecks", "Discusses why direct DOM updates are expensive on complex layers"]
       },
       {
         id: 3,
-        question: "What strategies, indexes, and queries do you employ to troubleshoot a slow database scan in high-scale transactions?",
-        follow_up: "When does a database engine ignore an index and opt for a full table scan?",
-        expected_points: ["Mentions analyzing plan queries via EXPLAIN/ANALYZE statements", "Details B-Tree index lookups, composite indexes, and covering indexes", "Covers query restructuring, removing wildcards, or partitioning big tables"]
+      question: "What strategies, indexes, and queries do you employ to troubleshoot a slow database scan in high-scale transactions?",
+      follow_up: "When does a database engine ignore an index and opt for a full table scan?",
+      expected_points: ["Mentions analyzing plan queries via EXPLAIN/ANALYZE statements", "Details B-Tree index lookups, composite indexes, and covering indexes", "Covers query restructuring, removing wildcards, or partitioning big tables"]
       },
       {
         id: 4,
-        question: "What constitutes a memory leak in a garbage-collected language or runtime? How do you isolate and fix it?",
-        follow_up: "Can you name one common source of leaks in client-side state engines?",
-        expected_points: ["Defines unreferenced object preservation due to persistent pointers", "Points out forgotten timers, global scopes, or event listener scopes", "Discusses Chrome DevTools heap snapshotting as a diagnostic tool"]
+      question: "What constitutes a memory leak in a garbage-collected language or runtime? How do you isolate and fix it?",
+      follow_up: "Can you name one common source of leaks in client-side state engines?",
+      expected_points: ["Defines unreferenced object preservation due to persistent pointers", "Points out forgotten timers, global scopes, or event listener scopes", "Discusses Chrome DevTools heap snapshotting as a diagnostic tool"]
       },
       {
         id: 5,
-        question: `How would you architect a rate limiting engine to secure public API routes (like our chatbot)? What algorithm would you select?`,
-        follow_up: "How do you scale this rate limiter across geographically distributed regions?",
-        expected_points: ["Compares Token Bucket, Leaky Bucket, and Sliding Window Log algorithms", "Introduces Redis-based atomic counters or middleware token storage", "Details standard HTTP headers like RateLimit-Limit and RateLimit-Remaining"]
+      question: `How would you architect a rate limiting engine to secure public API routes (like our chatbot)? What algorithm would you select?`,
+      follow_up: "How do you scale this rate limiter across geographically distributed regions?",
+      expected_points: ["Compares Token Bucket, Leaky Bucket, and Sliding Window Log algorithms", "Introduces Redis-based atomic counters or middleware token storage", "Details standard HTTP headers like RateLimit-Limit and RateLimit-Remaining"]
       },
       {
         id: 6,
-        question: "Explain the absolute functional difference between Synchronous, Asynchronous, Parallel, and Concurrent execution paradigms.",
-        follow_up: "How does Node.js's Event Loop achieve concurrency despite being single-threaded?",
-        expected_points: ["Defines synchronous blocking, asynchronous non-blocking, and thread assignment", "Explains CPU-bound parallel processing vs I/O-bound concurrent scheduling", "Describes the call stack, APIs, callback queue, and tick operations"]
+      question: "Explain the absolute functional difference between Synchronous, Asynchronous, Parallel, and Concurrent execution paradigms.",
+      follow_up: "How does Node.js's Event Loop achieve concurrency despite being single-threaded?",
+      expected_points: ["Defines synchronous blocking, asynchronous non-blocking, and thread assignment", "Explains CPU-bound parallel processing vs I/O-bound concurrent scheduling", "Describes the call stack, APIs, callback queue, and tick operations"]
       },
       {
         id: 7,
-        question: "What is Cross-Origin Resource Sharing (CORS)? Why is it enforced, and how do you resolve its common console exceptions?",
-        follow_up: "What is a CORS preflight request, and what HTTP method does it use?",
-        expected_points: ["Explains the Same-Origin Policy security restriction in browsers", "Details how the server responds with Access-Control-Allow-Origin headers", "Describes OPTIONS preflight checks and correct server security configuration"]
+      question: "What is Cross-Origin Resource Sharing (CORS)? Why is it enforced, and how do you resolve its common console exceptions?",
+      follow_up: "What is a CORS preflight request, and what HTTP method does it use?",
+      expected_points: ["Explains the Same-Origin Policy security restriction in browsers", "Details how the server responds with Access-Control-Allow-Origin headers", "Describes OPTIONS preflight checks and correct server security configuration"]
       },
       {
         id: 8,
-        question: `How do you decide between NoSQL and SQL databases when designing a system with technologies like ${skills}?`,
-        follow_up: "Under what conditions would you integrate both into a polyglot persistence design?",
-        expected_points: ["Compares strict relational schemas and ACID guarantees with flexible document stores", "Analyzes read-heavy horizontal scale benefits of key-value databases", "Contrasts join operations in relational tables with normalized nested schemas"]
+      question: `How do you decide between NoSQL and SQL databases when designing a system with technologies like ${skills}?`,
+      follow_up: "Under what conditions would you integrate both into a polyglot persistence design?",
+      expected_points: ["Compares strict relational schemas and ACID guarantees with flexible document stores", "Analyzes read-heavy horizontal scale benefits of key-value databases", "Contrasts join operations in relational tables with normalized nested schemas"]
       }
-    ];
+      ];
   } else if (norm.includes("project")) {
     return [
       {
         id: 1,
-        question: `Please provide a walkthrough of the technical architecture of your primary project. Focus on the data flow and technology stack used.`,
-        follow_up: "What was the most challenging technical constraint you discovered in your initial architecture?",
-        expected_points: ["Summarizes frontend, server and storage tiers accurately", "Explains key routing, API mechanisms, and state logic", "Defines boundaries between client-side operations and server payloads"]
+      question: `Please provide a walkthrough of the technical architecture of your primary project. Focus on the data flow and technology stack used.`,
+      follow_up: "What was the most challenging technical constraint you discovered in your initial architecture?",
+      expected_points: ["Summarizes frontend, server and storage tiers accurately", "Explains key routing, API mechanisms, and state logic", "Defines boundaries between client-side operations and server payloads"]
       },
       {
         id: 2,
-        question: "What was the single most challenging performance roadblock in your project, and how did you resolve it?",
-        follow_up: "If you had access to cloud profiling tools, how would you have approached it?",
-        expected_points: ["Identifies a specific bottleneck (e.g. infinite loop, large assets, query scan)", "Details empirical testing, profiling, or debugging steps", "Explains the tangible outcome metric of the optimization"]
+      question: "What was the single most challenging performance roadblock in your project, and how did you resolve it?",
+      follow_up: "If you had access to cloud profiling tools, how would you have approached it?",
+      expected_points: ["Identifies a specific bottleneck (e.g. infinite loop, large assets, query scan)", "Details empirical testing, profiling, or debugging steps", "Explains the tangible outcome metric of the optimization"]
       },
       {
         id: 3,
-        question: "If your project's active user count increased to 100,000 concurrent updates tomorrow, what components of the system would break first?",
-        follow_up: "How would you implement caching or load balancing to buy time before scaling?",
-        expected_points: ["Addresses scalability weak points (e.g. database connection pools, memory limits)", "Suggests mitigations like horizontal replication, database shards, or caching", "Estimates request limits and infrastructure bounds realistically"]
+      question: "If your project's active user count increased to 100,000 concurrent updates tomorrow, what components of the system would break first?",
+      follow_up: "How would you implement caching or load balancing to buy time before scaling?",
+      expected_points: ["Addresses scalability weak points (e.g. database connection pools, memory limits)", "Suggests mitigations like horizontal replication, database shards, or caching", "Estimates request limits and infrastructure bounds realistically"]
       },
       {
         id: 4,
-        question: "How did you manage database schemas, relationships, and persistence layers in this project? What drove that design choice?",
-        follow_up: "Explain how you handle data migration in production when updates require database schema modifications.",
-        expected_points: ["Justifies relational schema vs unstructured collections", "Details data integrity preservation, indexing, or transaction states", "Explains CRUD query patterns and persistence model optimization"]
+      question: "How did you manage database schemas, relationships, and persistence layers in this project? What drove that design choice?",
+      follow_up: "Explain how you handle data migration in production when updates require database schema modifications.",
+      expected_points: ["Justifies relational schema vs unstructured collections", "Details data integrity preservation, indexing, or transaction states", "Explains CRUD query patterns and persistence model optimization"]
       },
       {
         id: 5,
-        question: "How did you evaluate and secure the integrations with third-party APIs or external SDKs inside your project?",
-        follow_up: "How would you prevent a failure inside a third-party payment gateway from taking down your entire app?",
-        expected_points: ["Mentions API secret hiding in environment variables", "Details error handling, fallback models, and circuit breaker patterns", "Discusses payload validation and webhook verification techniques"]
+      question: "How did you evaluate and secure the integrations with third-party APIs or external SDKs inside your project?",
+      follow_up: "How would you prevent a failure inside a third-party payment gateway from taking down your entire app?",
+      expected_points: ["Mentions API secret hiding in environment variables", "Details error handling, fallback models, and circuit breaker patterns", "Discusses payload validation and webhook verification techniques"]
       },
       {
         id: 6,
-        question: "Detail the strategies used to optimize client bundle size, initial load latency, and Lighthouse audit metrics in your app.",
-        follow_up: "What is code splitting, and how does it effect the main JavaScript bundle?",
-        expected_points: ["Mentions code splitting, lazy loading of routes/media, and minification", "Explains cache headers, CDN asset delivery, or compression algorithms", "Cites actual visual render speeds like LCP (Largest Contentful Paint) optimizations"]
+      question: "Detail the strategies used to optimize client bundle size, initial load latency, and Lighthouse audit metrics in your app.",
+      follow_up: "What is code splitting, and how does it effect the main JavaScript bundle?",
+      expected_points: ["Mentions code splitting, lazy loading of routes/media, and minification", "Explains cache headers, CDN asset delivery, or compression algorithms", "Cites actual visual render speeds like LCP (Largest Contentful Paint) optimizations"]
       },
       {
         id: 7,
-        question: "If you had to host and run this project with a strict budget of $10 per month, what hosting, platform, and tier architecture would you swap in?",
-        follow_up: "How would you handle analytics logging and scheduled crons within this constrained budget?",
-        expected_points: ["Proposes serverless, static-hosting portals (Vercel, Netlify, Cloudflare Pages)", "Utilizes free Firestore/Supabase tier bounds or Docker containers in free tiers", "Balances scale demands with zero-cost compute constraints"]
+      question: "If you had to host and run this project with a strict budget of $10 per month, what hosting, platform, and tier architecture would you swap in?",
+      follow_up: "How would you handle analytics logging and scheduled crons within this constrained budget?",
+      expected_points: ["Proposes serverless, static-hosting portals (Vercel, Netlify, Cloudflare Pages)", "Utilizes free Firestore/Supabase tier bounds or Docker containers in free tiers", "Balances scale demands with zero-cost compute constraints"]
       },
       {
         id: 8,
-        question: "What is the single feature inside this project that you are most proud of? What was the creative spark behind its codebase implementation?",
-        follow_up: "If you had infinite dev cycles, how would you make this feature incredibly superior?",
-        expected_points: ["Highlights a proprietary algorithm, custom state machine, or design triumph", "Shows true builder passion, creativity, and clean code hygiene", "Explains why it stands out compared to vanilla templates"]
+      question: "What is the single feature inside this project that you are most proud of? What was the creative spark behind its codebase implementation?",
+      follow_up: "If you had infinite dev cycles, how would you make this feature incredibly superior?",
+      expected_points: ["Highlights a proprietary algorithm, custom state machine, or design triumph", "Shows true builder passion, creativity, and clean code hygiene", "Explains why it stands out compared to vanilla templates"]
       }
-    ];
+      ];
   } else { // HR & Behavioral Round
     return [
       {
         id: 1,
-        question: "Tell us about a time when you were working on a critical group assignment and a teammate suddenly failed to deliver their part. How did you react?",
-        follow_up: "If you had to grade their contribution, would you have reported them to the professor?",
-        expected_points: ["Demonstrates proactive ownership, teamwork, and task division", "Steps in constructively to learn their status before pointing blame", "Employs open communication to save the deadline without burning bridges"]
+      question: "Tell us about a time when you were working on a critical group assignment and a teammate suddenly failed to deliver their part. How did you react?",
+      follow_up: "If you had to grade their contribution, would you have reported them to the professor?",
+      expected_points: ["Demonstrates proactive ownership, teamwork, and task division", "Steps in constructively to learn their status before pointing blame", "Employs open communication to save the deadline without burning bridges"]
       },
       {
         id: 2,
-        question: `Where do you envision your technical expertise and soft leadership skills in the next 5 years? How does ${company} fit in?`,
-        follow_up: "If you are offered a path into management next year, would you accept or stick to dev?",
-        expected_points: ["Expresses clear drive for continuous skill growth (e.g. system design, staff/principal path)", "Avoids generic answers, linking progression targets to the role profile", "Emphasizes longevity and learning landmarks within the organization"]
+      question: `Where do you envision your technical expertise and soft leadership skills in the next 5 years? How does ${company} fit in?`,
+      follow_up: "If you are offered a path into management next year, would you accept or stick to dev?",
+      expected_points: ["Expresses clear drive for continuous skill growth (e.g. system design, staff/principal path)", "Avoids generic answers, linking progression targets to the role profile", "Emphasizes longevity and learning landmarks within the organization"]
       },
       {
         id: 3,
-        question: `What makes you uniquely alignment with the core values and engineering culture of our target team here at ${company}?`,
-        follow_up: "Which of our corporate core values resonates with you least, and why?",
-        expected_points: ["Articulates deep, unprompted alignment with public company initiatives/engineering", "Mentions specific products, blogs, or tech breakthroughs of the company", "Connects values with personal work ethics (e.g. ownership, transparency)"]
+      question: `What makes you uniquely alignment with the core values and engineering culture of our target team here at ${company}?`,
+      follow_up: "Which of our corporate core values resonates with you least, and why?",
+      expected_points: ["Articulates deep, unprompted alignment with public company initiatives/engineering", "Mentions specific products, blogs, or tech breakthroughs of the company", "Connects values with personal work ethics (e.g. ownership, transparency)"]
       },
       {
         id: 4,
-        question: `Why should we select you for this ${role} position over candidates with identical education backgrounds and credentials?`,
-        follow_up: "If we reject you today, what is the first thing you will do to improve your skills?",
-        expected_points: ["Promotes custom practical competencies, side projects, and continuous learning", "Shows exceptional motivation, passion for systems engineering, and grit", "Speaks with humility and professional confidence without disparaging peers"]
+      question: `Why should we select you for this ${role} position over candidates with identical education backgrounds and credentials?`,
+      follow_up: "If we reject you today, what is the first thing you will do to improve your skills?",
+      expected_points: ["Promotes custom practical competencies, side projects, and continuous learning", "Shows exceptional motivation, passion for systems engineering, and grit", "Speaks with humility and professional confidence without disparaging peers"]
       },
       {
         id: 5,
-        question: "Can you describe your single biggest academic or professional failure? What lessons did you salvage from it?",
-        follow_up: "Do you believe this failure could have been avoided with better communication?",
-        expected_points: ["Takes full, unreserved responsibility for a real setback (no false strengths like 'I work too hard')", "Explains the systemic takeaway or new habit built because of the mistake", "Demonstrates resilience and self-awareness through retrospection"]
+      question: "Can you describe your single biggest academic or professional failure? What lessons did you salvage from it?",
+      follow_up: "Do you believe this failure could have been avoided with better communication?",
+      expected_points: ["Takes full, unreserved responsibility for a real setback (no false strengths like 'I work too hard')", "Explains the systemic takeaway or new habit built because of the mistake", "Demonstrates resilience and self-awareness through retrospection"]
       },
       {
         id: 6,
-        question: "How do you maintain a healthy work-life integration and prevent burnout under high-stress corporate sprints?",
-        follow_up: "What is your tell-tale sign that you are burning out, and how do you reset?",
-        expected_points: ["Employs systematic boundaries, timetables, and offline hobbies", "Communicates active workload overloads early and transparently with managers", "Focuses on steady, high-quality consistency over chaotic, exhausted bursts"]
+      question: "How do you maintain a healthy work-life integration and prevent burnout under high-stress corporate sprints?",
+      follow_up: "What is your tell-tale sign that you are burning out, and how do you reset?",
+      expected_points: ["Employs systematic boundaries, timetables, and offline hobbies", "Communicates active workload overloads early and transparently with managers", "Focuses on steady, high-quality consistency over chaotic, exhausted bursts"]
       },
       {
         id: 7,
-        question: "If your engineering lead adamantly demands you deploy a critical update with a known potential security vulnerability to meet a sales milestone, how do you handle it?",
-        follow_up: "If they claim they will take full responsibility for any breaches, would you proceed?",
-        expected_points: ["Prioritizes client safety, codebase security, and ethical standards", "Documents and highlights technical risks clearly and offers speed-up mitigations", "Suggests a compromise like feature-flag toggling or secure staged rollouts"]
+      question: "If your engineering lead adamantly demands you deploy a critical update with a known potential security vulnerability to meet a sales milestone, how do you handle it?",
+      follow_up: "If they claim they will take full responsibility for any breaches, would you proceed?",
+      expected_points: ["Prioritizes client safety, codebase security, and ethical standards", "Documents and highlights technical risks clearly and offers speed-up mitigations", "Suggests a compromise like feature-flag toggling or secure staged rollouts"]
       },
       {
         id: 8,
-        question: "What are your salary expectations for this position? Are you completely comfortable with working directly from our local office?",
-        follow_up: "If we offer you 15% lower than your target but include rich learning mentorship, would you join?",
-        expected_points: ["Drives discussion to industry benchmarks honestly and professionally", "Shares excitement and accommodation details for central office location", "Keeps focus on career growth, mentorship, and high-impact placement potential"]
+      question: "What are your salary expectations for this position? Are you completely comfortable with working directly from our local office?",
+      follow_up: "If we offer you 15% lower than your target but include rich learning mentorship, would you join?",
+      expected_points: ["Drives discussion to industry benchmarks honestly and professionally", "Shares excitement and accommodation details for central office location", "Keeps focus on career growth, mentorship, and high-impact placement potential"]
       }
-    ];
+      ];
   }
 }

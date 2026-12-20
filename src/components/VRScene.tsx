@@ -15,8 +15,10 @@ interface VRSceneProps {
   isEvaluatingAnswer?: boolean;
   selectedOption?: string;
   hasDraftAnswer?: boolean;
-  vrPresentationMode?: 'desktop_3d' | 'mobile_landscape_3d' | 'webxr_immersive';
+  vrPresentationMode?: 'desktop_3d' | 'mobile_landscape_3d' | 'cardboard_stereo' | 'webxr_immersive';
+  isCardboardStereo?: boolean;
   isWebXRImmersed?: boolean;
+  lensDistortionEnabled?: boolean;
   monitoringStatusLabel?: string;
   onRepeatQuestion?: () => void;
   onToggleVoiceAnswer?: () => void;
@@ -25,11 +27,12 @@ interface VRSceneProps {
   onSelectAptitudeOption?: (index: number) => void;
   onFinishInterview?: () => void;
   onExitVRView?: () => void;
+  onExitHeadset?: () => void;
   onOpenCodingEditor?: () => void;
   onWebXRSupportChange?: (supported: boolean) => void;
   onWebXRStateChange?: (immersed: boolean) => void;
-  enterVRMode?: () => void;
-  enterARMode?: () => void;
+  onGamepadStatusChange?: (deviceName: string | null) => void;
+  onStereoStatusChange?: (status: { active: boolean; eyeSep?: number; reason?: string }) => void;
   [key: string]: any;
 }
 
@@ -44,8 +47,9 @@ export const VRScene = memo(({
   selectedOption = '',
   hasDraftAnswer = false,
   vrPresentationMode = 'desktop_3d',
+  isCardboardStereo = false,
   isWebXRImmersed = false,
-  monitoringStatusLabel = 'Monitoring',
+  lensDistortionEnabled = false,
   onRepeatQuestion,
   onToggleVoiceAnswer,
   onSubmitAnswer,
@@ -53,12 +57,31 @@ export const VRScene = memo(({
   onSelectAptitudeOption,
   onFinishInterview,
   onExitVRView,
+  onExitHeadset,
   onOpenCodingEditor,
   onWebXRSupportChange,
   onWebXRStateChange,
+  onGamepadStatusChange,
+  onStereoStatusChange,
 }: VRSceneProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [isSceneMounted, setIsSceneMounted] = useState(false);
+  const isImmersedAny = Boolean(isCardboardStereo || isWebXRImmersed);
+  const isCardboardStereoRef = useRef<boolean>(isCardboardStereo);
+  isCardboardStereoRef.current = isCardboardStereo;
+  const lensDistortionRef = useRef<boolean>(lensDistortionEnabled);
+  lensDistortionRef.current = lensDistortionEnabled;
+
+  // Track candidate rig coordinates for safe bounded Bluetooth / keyboard movement
+  const rigTransformRef = useRef({
+    x: 0,
+    y: 1.18,
+    z: 0.45,
+    yawDeg: 0,
+    lastSnapAt: 0,
+    prevButtons: [] as boolean[],
+    connectedGamepad: null as string | null
+  });
 
   const callbacksRef = useRef({
     onRepeatQuestion,
@@ -68,9 +91,12 @@ export const VRScene = memo(({
     onSelectAptitudeOption,
     onFinishInterview,
     onExitVRView,
+    onExitHeadset,
     onOpenCodingEditor,
     onWebXRSupportChange,
-    onWebXRStateChange
+    onWebXRStateChange,
+    onGamepadStatusChange,
+    onStereoStatusChange
   });
   callbacksRef.current = {
     onRepeatQuestion,
@@ -80,24 +106,31 @@ export const VRScene = memo(({
     onSelectAptitudeOption,
     onFinishInterview,
     onExitVRView,
+    onExitHeadset,
     onOpenCodingEditor,
     onWebXRSupportChange,
-    onWebXRStateChange
+    onWebXRStateChange,
+    onGamepadStatusChange,
+    onStereoStatusChange
   };
 
-  // Derive active question data dynamically
-  const activeQuestion = questions && questions[currentQuestionIndex];
-  const questionId = activeQuestion?.question_id || `Q${String(currentQuestionIndex + 1).padStart(3, '0')}`;
-  const rawQuestionText = activeQuestion?.question_text || activeQuestion?.question || "TELL ME ABOUT A TIME YOU LED A PROJECT.";
+  // Derive active question data cleanly without overflowing to Q051 on completion
+  const isCompleted = Array.isArray(questions) && questions.length > 0 && currentQuestionIndex >= questions.length;
+  const activeQuestion = (!isCompleted && Array.isArray(questions)) ? questions[currentQuestionIndex] : null;
+  const questionId = activeQuestion?.question_id || (isCompleted ? 'COMPLETE' : `Q${String(currentQuestionIndex + 1).padStart(3, '0')}`);
+  const rawQuestionText = isCompleted
+    ? `ALL ${questions.length} CANONICAL QUESTIONS COMPLETED. EXIT VR OR OPEN REPORT TO REVIEW RESULTS.`
+    : (activeQuestion?.question_text || activeQuestion?.question || 'READY TO BEGIN INTERVIEW.');
   // Clean uppercase format matching the reference image's floating glass bubble
   const formattedQuestionText = useMemo(() => {
     let text = String(rawQuestionText).trim();
-    if (!text) text = "TELL ME ABOUT A TIME YOU LED A PROJECT.";
+    if (!text) text = 'READY TO BEGIN INTERVIEW.';
     return text.toUpperCase();
   }, [rawQuestionText]);
 
   // Provenance label badge for 3D floating display
   const provenanceBadge = useMemo(() => {
+    if (isCompleted) return `INTERVIEW COMPLETE · ${questions.length}/${questions.length} QUESTIONS`;
     if (!activeQuestion) return `${questionId} · CANONICAL QUESTION`;
     const cat = activeQuestion.category || 'AI_PREDICTED';
     const round = activeQuestion.round ? `${activeQuestion.round.toUpperCase()} · ` : '';
@@ -120,14 +153,20 @@ export const VRScene = memo(({
     return `${questionId} · ${round}AI PREDICTED`;
   }, [activeQuestion, questionId]);
 
-  // Update dynamic camera rig zoom
+  // Update camera rig default seated offset when reset externally
   useEffect(() => {
     if (!isSceneMounted) return;
     const rig = document.getElementById('camera-rig');
     if (rig) {
-      // Base candidate seated position matching reference image perspective: x=0, y=1.18, z=0.45
+      // Base candidate seated position matching original e61cb2c perspective: x=0, y=1.18, z=0.45
       const zOffset = (cameraZ || 1.5) - 1.5;
-      rig.setAttribute('position', `0 1.18 ${0.45 + zOffset * 0.35}`);
+      const targetZ = 0.45 + zOffset * 0.35;
+      rigTransformRef.current.x = 0;
+      rigTransformRef.current.y = 1.18;
+      rigTransformRef.current.z = targetZ;
+      rigTransformRef.current.yawDeg = 0;
+      rig.setAttribute('position', `0 1.18 ${targetZ}`);
+      rig.setAttribute('rotation', '0 0 0');
     }
   }, [cameraZ, isSceneMounted]);
 
@@ -199,7 +238,421 @@ export const VRScene = memo(({
         sceneEl.removeEventListener('loaded', handleSceneResize);
       }
     };
-  }, [isSceneMounted, vrPresentationMode, isWebXRImmersed]);
+  }, [isSceneMounted, vrPresentationMode, isWebXRImmersed, isCardboardStereo]);
+
+  // Sync A-Frame Three.js object3D visibility cleanly when entering/exiting headset immersion
+  useEffect(() => {
+    if (!isSceneMounted) return;
+    const syncDock = () => {
+      const dock = document.getElementById('vr-headset-side-dock') as any;
+      if (dock) {
+        dock.setAttribute?.('visible', isImmersedAny);
+        if (dock.object3D) dock.object3D.visible = isImmersedAny;
+      }
+      const apt = document.getElementById('vr-aptitude-side-panel') as any;
+      if (apt) {
+        apt.setAttribute?.('visible', isImmersedAny);
+        if (apt.object3D) apt.object3D.visible = isImmersedAny;
+      }
+    };
+    syncDock();
+    const sceneEl = containerRef.current?.querySelector('a-scene') as any;
+    sceneEl?.addEventListener?.('loaded', syncDock, { once: true });
+    return () => sceneEl?.removeEventListener?.('loaded', syncDock);
+  }, [isSceneMounted, isImmersedAny, currentQuestionIndex]);
+
+  // Genuine Cardboard Side-by-Side Stereoscopic WebGL Renderer (THREE.StereoCamera + optional Brown-Conrady barrel correction)
+  useEffect(() => {
+    if (!isSceneMounted || !isCardboardStereo || isWebXRImmersed) {
+      (window as any).__yatraStereoDebug = { active: false };
+      return;
+    }
+
+    const sceneEl = containerRef.current?.querySelector('a-scene') as any;
+    const THREE = (window as any).AFRAME?.THREE;
+    if (!sceneEl || !THREE || typeof THREE.StereoCamera !== 'function') {
+      callbacksRef.current.onStereoStatusChange?.({
+        active: false,
+        reason: 'A-Frame Three.js StereoCamera runtime unavailable'
+      });
+      (window as any).__yatraStereoDebug = { active: false, reason: 'THREE.StereoCamera unavailable' };
+      return;
+    }
+
+    let cleanedUp = false;
+    let patchedRenderer: any = null;
+    let savedRenderFn: any = null;
+    let renderTarget: any = null;
+    let distScene: any = null;
+    let distCam: any = null;
+    let distQuadGeo: any = null;
+    let distMat: any = null;
+
+    const attachStereoHook = () => {
+      if (cleanedUp || patchedRenderer) return;
+      const renderer = sceneEl.renderer;
+      if (!renderer || typeof renderer.render !== 'function') return;
+
+      const stereoCam = new THREE.StereoCamera();
+      stereoCam.aspect = 0.5;
+      stereoCam.eyeSep = 0.064;
+      const sizeVec = new THREE.Vector2();
+      const origRender = renderer.render.bind(renderer);
+      savedRenderFn = renderer.render;
+      patchedRenderer = renderer;
+
+      const initBarrelPostPass = (rtWidth: number, rtHeight: number) => {
+        if (renderTarget) renderTarget.dispose();
+        renderTarget = new THREE.WebGLRenderTarget(Math.max(128, rtWidth), Math.max(128, rtHeight), {
+          minFilter: THREE.LinearFilter,
+          magFilter: THREE.LinearFilter,
+          format: THREE.RGBAFormat
+        });
+        if (!distScene) {
+          distScene = new THREE.Scene();
+          distCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+          distQuadGeo = new THREE.PlaneGeometry(2, 2);
+          distMat = new THREE.ShaderMaterial({
+            uniforms: {
+              tDiffuse: { value: renderTarget.texture },
+              uK1: { value: 0.16 },
+              uK2: { value: 0.06 }
+            },
+            vertexShader: `
+              varying vec2 vUv;
+              void main() {
+                vUv = uv;
+                gl_Position = vec4(position.xy, 0.0, 1.0);
+              }
+            `,
+            fragmentShader: `
+              uniform sampler2D tDiffuse;
+              uniform float uK1;
+              uniform float uK2;
+              varying vec2 vUv;
+              void main() {
+                vec2 p = vUv * 2.0 - 1.0;
+                float r2 = dot(p, p);
+                float scale = 1.0 + uK1 * r2 + uK2 * r2 * r2;
+                vec2 srcUv = (p * scale) * 0.5 + 0.5;
+                if (srcUv.x < 0.0 || srcUv.x > 1.0 || srcUv.y < 0.0 || srcUv.y > 1.0) {
+                  gl_FragColor = vec4(0.01, 0.02, 0.04, 1.0);
+                } else {
+                  gl_FragColor = texture2D(tDiffuse, srcUv);
+                }
+              }
+            `,
+            depthTest: false,
+            depthWrite: false
+          });
+          distScene.add(new THREE.Mesh(distQuadGeo, distMat));
+        } else {
+          distMat.uniforms.tDiffuse.value = renderTarget.texture;
+        }
+      };
+
+      renderer.render = function (scene: any, camera: any) {
+        if (!isCardboardStereoRef.current || scene !== sceneEl.object3D || camera !== sceneEl.camera || sceneEl.is('vr-mode')) {
+          origRender(scene, camera);
+          return;
+        }
+
+        renderer.getSize(sizeVec);
+        const w = Math.max(2, Math.floor(sizeVec.x));
+        const h = Math.max(2, Math.floor(sizeVec.y));
+        const halfW = Math.floor(w / 2);
+
+        scene.updateMatrixWorld(true);
+        camera.updateMatrixWorld(true);
+        stereoCam.aspect = 0.5;
+        stereoCam.eyeSep = 0.064;
+        stereoCam.update(camera);
+
+        if (stereoCam.cameraL.matrixWorldNeedsUpdate) {
+          stereoCam.cameraL.matrixWorld.copy(stereoCam.cameraL.matrix);
+          stereoCam.cameraL.matrixWorldNeedsUpdate = false;
+        }
+        if (stereoCam.cameraR.matrixWorldNeedsUpdate) {
+          stereoCam.cameraR.matrixWorld.copy(stereoCam.cameraR.matrix);
+          stereoCam.cameraR.matrixWorldNeedsUpdate = false;
+        }
+        stereoCam.cameraL.matrixWorldInverse.copy(stereoCam.cameraL.matrixWorld).invert();
+        stereoCam.cameraR.matrixWorldInverse.copy(stereoCam.cameraR.matrixWorld).invert();
+
+        const useBarrel = Boolean(lensDistortionRef.current);
+        const prevScissorTest = renderer.getScissorTest();
+        renderer.setScissorTest(true);
+
+        if (useBarrel) {
+          const dpr = renderer.getPixelRatio?.() || 1;
+          const rtW = Math.max(128, Math.floor(halfW * dpr));
+          const rtH = Math.max(128, Math.floor(h * dpr));
+          if (!renderTarget || renderTarget.width !== rtW || renderTarget.height !== rtH) {
+            initBarrelPostPass(rtW, rtH);
+          }
+
+          renderer.setRenderTarget(renderTarget);
+          renderer.setScissor(0, 0, rtW, rtH);
+          renderer.setViewport(0, 0, rtW, rtH);
+          renderer.clear?.();
+          origRender(scene, stereoCam.cameraL);
+          renderer.setRenderTarget(null);
+          renderer.setScissor(0, 0, halfW, h);
+          renderer.setViewport(0, 0, halfW, h);
+          origRender(distScene, distCam);
+
+          renderer.setRenderTarget(renderTarget);
+          renderer.setScissor(0, 0, rtW, rtH);
+          renderer.setViewport(0, 0, rtW, rtH);
+          renderer.clear?.();
+          origRender(scene, stereoCam.cameraR);
+          renderer.setRenderTarget(null);
+          renderer.setScissor(halfW, 0, w - halfW, h);
+          renderer.setViewport(halfW, 0, w - halfW, h);
+          origRender(distScene, distCam);
+        } else {
+          // Left eye perspective & scissored viewport
+          renderer.setScissor(0, 0, halfW, h);
+          renderer.setViewport(0, 0, halfW, h);
+          origRender(scene, stereoCam.cameraL);
+
+          // Right eye perspective & scissored viewport (distinct asymmetric frustum + 64mm IPD offset)
+          renderer.setScissor(halfW, 0, w - halfW, h);
+          renderer.setViewport(halfW, 0, w - halfW, h);
+          origRender(scene, stereoCam.cameraR);
+        }
+
+        renderer.setScissorTest(prevScissorTest);
+
+        (window as any).__yatraStereoDebug = {
+          active: true,
+          mode: 'cardboard_stereo',
+          lensDistortion: useBarrel,
+          eyeSep: stereoCam.eyeSep,
+          canvasWidth: w,
+          canvasHeight: h,
+          leftViewport: [0, 0, halfW, h],
+          rightViewport: [halfW, 0, w - halfW, h],
+          leftCameraX: stereoCam.cameraL.matrixWorld.elements[12],
+          rightCameraX: stereoCam.cameraR.matrixWorld.elements[12],
+          leftProjOffset: stereoCam.cameraL.projectionMatrix.elements[8],
+          rightProjOffset: stereoCam.cameraR.projectionMatrix.elements[8]
+        };
+      };
+
+      callbacksRef.current.onStereoStatusChange?.({ active: true, eyeSep: stereoCam.eyeSep });
+    };
+
+    if (sceneEl.hasLoaded && sceneEl.renderer) {
+      attachStereoHook();
+    } else {
+      sceneEl.addEventListener('loaded', attachStereoHook, { once: true });
+    }
+
+    return () => {
+      cleanedUp = true;
+      sceneEl.removeEventListener?.('loaded', attachStereoHook);
+      if (patchedRenderer && savedRenderFn) {
+        try {
+          patchedRenderer.render = savedRenderFn;
+          const sz = new THREE.Vector2();
+          patchedRenderer.getSize(sz);
+          patchedRenderer.setRenderTarget(null);
+          patchedRenderer.setScissorTest(false);
+          patchedRenderer.setViewport(0, 0, sz.x, sz.y);
+          patchedRenderer.setScissor(0, 0, sz.x, sz.y);
+        } catch {}
+      }
+      try {
+        renderTarget?.dispose();
+        distQuadGeo?.dispose();
+        distMat?.dispose();
+      } catch {}
+      (window as any).__yatraStereoDebug = { active: false };
+      callbacksRef.current.onStereoStatusChange?.({ active: false });
+      const rig = document.getElementById('camera-rig');
+      if (rig) {
+        rigTransformRef.current.x = 0;
+        rigTransformRef.current.y = 1.18;
+        rigTransformRef.current.z = 0.45;
+        rigTransformRef.current.yawDeg = 0;
+        rig.setAttribute('position', '0 1.18 0.45');
+        rig.setAttribute('rotation', '0 0 0');
+      }
+      if (sceneEl && typeof sceneEl.resize === 'function') {
+        try { sceneEl.resize(); } catch {}
+      }
+    };
+  }, [isSceneMounted, isCardboardStereo, isWebXRImmersed]);
+
+  // Bluetooth Joystick (Gamepad API) + Bluetooth Keyboard HID Movement & Interview Actions
+  useEffect(() => {
+    if (!isSceneMounted) return;
+
+    const triggerGazedOrAction = (fallbackAction?: () => void) => {
+      const cursorEl = document.getElementById('vr-gaze-cursor') as any;
+      const raycaster = cursorEl?.components?.raycaster;
+      const hoveredEl = raycaster?.intersectedEls?.find((el: Element) => el.classList?.contains('vr-interactive'));
+      if (hoveredEl) {
+        hoveredEl.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return;
+      }
+      fallbackAction?.();
+    };
+
+    const moveRigClamped = (forwardDelta: number, rightDelta: number, snapTurnDeg = 0) => {
+      const rig = document.getElementById('camera-rig');
+      if (!rig) return;
+      const st = rigTransformRef.current;
+
+      if (snapTurnDeg !== 0) {
+        st.yawDeg = (st.yawDeg + snapTurnDeg) % 360;
+        rig.setAttribute('rotation', `0 ${st.yawDeg} 0`);
+      }
+
+      if (Math.abs(forwardDelta) > 0.0001 || Math.abs(rightDelta) > 0.0001) {
+        const camEl = rig.querySelector('a-camera') as any;
+        const headYawRad = camEl?.object3D?.rotation?.y || 0;
+        const rigYawRad = (st.yawDeg * Math.PI) / 180;
+        const totalYaw = headYawRad + rigYawRad;
+
+        const fwdX = -Math.sin(totalYaw);
+        const fwdZ = -Math.cos(totalYaw);
+        const rightX = Math.cos(totalYaw);
+        const rightZ = -Math.sin(totalYaw);
+
+        let nx = st.x + fwdX * forwardDelta + rightX * rightDelta;
+        let nz = st.z + fwdZ * forwardDelta + rightZ * rightDelta;
+
+        // Safe room boundaries & executive conference table collision guard
+        nx = Math.max(-3.2, Math.min(3.2, nx));
+        nz = Math.max(-0.22, Math.min(3.4, nz));
+        if (Math.abs(nx) < 1.38 && nz < -0.05) {
+          nz = -0.05;
+        }
+
+        st.x = nx;
+        st.z = nz;
+        rig.setAttribute('position', `${nx.toFixed(3)} ${st.y} ${nz.toFixed(3)}`);
+      }
+      (window as any).__yatraRigState = { x: st.x, y: st.y, z: st.z, yawDeg: st.yawDeg };
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || (document.activeElement as HTMLElement)?.isContentEditable) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      const step = 0.16;
+      if (key === 'w' || key === 'arrowup') {
+        e.preventDefault();
+        moveRigClamped(step, 0, 0);
+      } else if (key === 's' || key === 'arrowdown') {
+        e.preventDefault();
+        moveRigClamped(-step, 0, 0);
+      } else if (key === 'a') {
+        e.preventDefault();
+        moveRigClamped(0, -step, 0);
+      } else if (key === 'd') {
+        e.preventDefault();
+        moveRigClamped(0, step, 0);
+      } else if (key === 'q' || key === 'arrowleft') {
+        e.preventDefault();
+        moveRigClamped(0, 0, 30);
+      } else if (key === 'e' || key === 'arrowright') {
+        e.preventDefault();
+        moveRigClamped(0, 0, -30);
+      } else if (key === 'r') {
+        callbacksRef.current.onRepeatQuestion?.();
+      } else if (key === 'm') {
+        callbacksRef.current.onToggleVoiceAnswer?.();
+      } else if (key === 'n') {
+        callbacksRef.current.onNextQuestion?.();
+      } else if (key === ' ' || key === 'enter') {
+        e.preventDefault();
+        triggerGazedOrAction(() => callbacksRef.current.onSubmitAnswer?.());
+      } else if (key === 'escape') {
+        if (isCardboardStereoRef.current) {
+          callbacksRef.current.onExitHeadset?.();
+        }
+      }
+    };
+
+    const handleGamepadConnected = (ev: GamepadEvent) => {
+      rigTransformRef.current.connectedGamepad = ev.gamepad?.id || 'Bluetooth Controller';
+      callbacksRef.current.onGamepadStatusChange?.(rigTransformRef.current.connectedGamepad);
+    };
+    const handleGamepadDisconnected = () => {
+      rigTransformRef.current.connectedGamepad = null;
+      callbacksRef.current.onGamepadStatusChange?.(null);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('gamepadconnected', handleGamepadConnected);
+    window.addEventListener('gamepaddisconnected', handleGamepadDisconnected);
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    const pollGamepad = (now: number) => {
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+      try {
+        const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) as Gamepad[] : [];
+        const pad = pads[0];
+        if (pad) {
+          if (rigTransformRef.current.connectedGamepad !== pad.id) {
+            rigTransformRef.current.connectedGamepad = pad.id;
+            callbacksRef.current.onGamepadStatusChange?.(pad.id);
+          }
+
+          const axX = Math.abs(pad.axes[0] || 0) > 0.18 ? (pad.axes[0] || 0) : 0;
+          const axY = Math.abs(pad.axes[1] || 0) > 0.18 ? (pad.axes[1] || 0) : 0;
+          const turnAxis = Math.abs(pad.axes[2] || 0) > 0.45 ? (pad.axes[2] || 0) : 0;
+
+          let snapDeg = 0;
+          if (turnAxis !== 0 && now - rigTransformRef.current.lastSnapAt > 320) {
+            snapDeg = turnAxis > 0 ? -30 : 30;
+            rigTransformRef.current.lastSnapAt = now;
+          }
+
+          const moveSpeed = 1.45;
+          if (axX !== 0 || axY !== 0 || snapDeg !== 0) {
+            moveRigClamped(-axY * moveSpeed * dt, axX * moveSpeed * dt, snapDeg);
+          }
+
+          const prev = rigTransformRef.current.prevButtons;
+          const pressed = (idx: number) => Boolean(pad.buttons[idx]?.pressed && !prev[idx]);
+          if (pressed(0)) {
+            triggerGazedOrAction(() => callbacksRef.current.onSubmitAnswer?.());
+          }
+          if (pressed(1)) {
+            callbacksRef.current.onExitHeadset?.();
+          }
+          if (pressed(2)) {
+            callbacksRef.current.onToggleVoiceAnswer?.();
+          }
+          if (pressed(3)) {
+            callbacksRef.current.onRepeatQuestion?.();
+          }
+          if (pressed(5) || pressed(7)) {
+            callbacksRef.current.onNextQuestion?.();
+          }
+          rigTransformRef.current.prevButtons = pad.buttons.map(b => Boolean(b?.pressed));
+        }
+      } catch {}
+      rafId = requestAnimationFrame(pollGamepad);
+    };
+    rafId = requestAnimationFrame(pollGamepad);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('gamepadconnected', handleGamepadConnected);
+      window.removeEventListener('gamepaddisconnected', handleGamepadDisconnected);
+    };
+  }, [isSceneMounted]);
 
   // Bind in-world A-Frame raycast/gaze/controller click actions deterministically to Interview callbacks
   useEffect(() => {
@@ -218,7 +671,7 @@ export const VRScene = memo(({
       else if (action === 'submit') cbs.onSubmitAnswer?.();
       else if (action === 'next') cbs.onNextQuestion?.();
       else if (action === 'finish') cbs.onFinishInterview?.();
-      else if (action === 'exit-vr') cbs.onExitVRView?.();
+      else if (action === 'exit-vr') cbs.onExitHeadset ? cbs.onExitHeadset() : cbs.onExitVRView?.();
       else if (action === 'switch-coding') cbs.onOpenCodingEditor?.();
       else if (action.startsWith('aptitude-')) {
         const idx = parseInt(action.replace('aptitude-', ''), 10);
@@ -226,12 +679,12 @@ export const VRScene = memo(({
       }
     };
 
-    const interactiveNodes = Array.from(root.querySelectorAll('.vr-interactive')) as Element[];
+    const interactiveNodes = Array.from(root.querySelectorAll('.vr-interactive, .vr-interactive-standby')) as Element[];
     interactiveNodes.forEach(node => node.addEventListener('click', handleInWorldClick));
     return () => {
       interactiveNodes.forEach(node => node.removeEventListener('click', handleInWorldClick));
     };
-  }, [isSceneMounted, currentQuestionIndex, questions?.length]);
+  }, [isSceneMounted, currentQuestionIndex, questions?.length, isImmersedAny]);
 
   // Mount 3D Scene once and clean up WebGL on unmount to prevent leaks
   useEffect(() => {
@@ -297,15 +750,15 @@ export const VRScene = memo(({
             <a-camera 
               position="0 0 0" 
               rotation="-6 0 0"
-              look-controls="pointerLockEnabled: false; reverseMouseDrag: false; touchEnabled: true"
+              look-controls="pointerLockEnabled: false; reverseMouseDrag: false; touchEnabled: true; magicWindowTrackingEnabled: true"
               wasd-controls="enabled: false"
             >
               <a-cursor 
                 id="vr-gaze-cursor"
                 color="#38bdf8" 
-                scale="0.45 0.45 0.45" 
-                opacity="0.7" 
-                fuse="true"
+                scale={isImmersedAny ? "0.42 0.42 0.42" : "0.35 0.35 0.35"}
+                opacity={isImmersedAny ? "0.65" : "0.45"}
+                fuse={isImmersedAny ? "true" : "false"}
                 fuse-timeout="1200"
                 raycaster="objects: .vr-interactive; far: 12"
               ></a-cursor>
@@ -693,36 +1146,136 @@ export const VRScene = memo(({
             ></a-text>
           </a-entity>
 
-          {/* IN-WORLD 3D APTITUDE OPTIONS PANEL (Rendered inside WebXR / 3D space when MCQ active) */}
+          {/* Subtle Peripheral Headset Controls (Hidden in Desktop/Mobile 3D so Mr. Vinodh & Executive Desk remain 100% unobstructed) */}
+          <a-entity
+            id="vr-headset-side-dock"
+            visible={isImmersedAny ? 'true' : 'false'}
+            position="1.46 0.88 -0.74"
+            rotation="0 -28 0"
+            scale="0.58 0.58 0.58"
+          >
+            <a-plane
+              width="1.28"
+              height="0.74"
+              color="#0f172a"
+              material="shader: flat; opacity: 0.72; transparent: true"
+            ></a-plane>
+            <a-plane position="0 0.37 0.002" width="1.28" height="0.01" color="#38bdf8" material="shader: flat"></a-plane>
+
+            <a-plane
+              id="vr-btn-repeat"
+              class={isImmersedAny ? 'vr-interactive' : 'vr-interactive-standby'}
+              data-vr-action="repeat"
+              position="-0.31 0.18 0.012"
+              width="0.56"
+              height="0.16"
+              color="#1e293b"
+              material="shader: flat; opacity: 0.85"
+            >
+              <a-text value="REPEAT" position="0 0 0.01" align="center" color="#f8fafc" scale="0.22 0.22 0.22" width="2.4" font="kelsonsans"></a-text>
+            </a-plane>
+
+            <a-plane
+              id="vr-btn-mic"
+              class={isImmersedAny ? 'vr-interactive' : 'vr-interactive-standby'}
+              data-vr-action="toggle-mic"
+              position="0.31 0.18 0.012"
+              width="0.56"
+              height="0.16"
+              color={isMicOn ? '#0369a1' : '#1e293b'}
+              material="shader: flat; opacity: 0.85"
+            >
+              <a-text value={isMicOn ? 'MIC LIVE' : 'VOICE'} position="0 0 0.01" align="center" color="#ffffff" scale="0.22 0.22 0.22" width="2.4" font="kelsonsans"></a-text>
+            </a-plane>
+
+            <a-plane
+              id="vr-btn-submit"
+              class={isImmersedAny ? 'vr-interactive' : 'vr-interactive-standby'}
+              data-vr-action="submit"
+              position="-0.31 -0.02 0.012"
+              width="0.56"
+              height="0.16"
+              color={hasDraftAnswer && !isEvaluatingAnswer ? '#0284c7' : '#334155'}
+              material="shader: flat; opacity: 0.85"
+            >
+              <a-text value={isEvaluatingAnswer ? 'SAVING' : 'SUBMIT'} position="0 0 0.01" align="center" color="#ffffff" scale="0.22 0.22 0.22" width="2.4" font="kelsonsans"></a-text>
+            </a-plane>
+
+            <a-plane
+              id="vr-btn-next"
+              class={isImmersedAny ? 'vr-interactive' : 'vr-interactive-standby'}
+              data-vr-action="next"
+              position="0.31 -0.02 0.012"
+              width="0.56"
+              height="0.16"
+              color="#1e293b"
+              material="shader: flat; opacity: 0.85"
+            >
+              <a-text value="NEXT" position="0 0 0.01" align="center" color="#38bdf8" scale="0.22 0.22 0.22" width="2.4" font="kelsonsans"></a-text>
+            </a-plane>
+
+            <a-plane
+              id="vr-btn-finish"
+              class={isImmersedAny ? 'vr-interactive' : 'vr-interactive-standby'}
+              data-vr-action="finish"
+              position="-0.31 -0.22 0.012"
+              width="0.56"
+              height="0.15"
+              color="#0f766e"
+              material="shader: flat; opacity: 0.85"
+            >
+              <a-text value="REPORT" position="0 0 0.01" align="center" color="#f0fdfa" scale="0.20 0.20 0.20" width="2.4" font="kelsonsans"></a-text>
+            </a-plane>
+
+            <a-plane
+              id="vr-btn-exit"
+              class={isImmersedAny ? 'vr-interactive' : 'vr-interactive-standby'}
+              data-vr-action="exit-vr"
+              position="0.31 -0.22 0.012"
+              width="0.56"
+              height="0.15"
+              color="#7f1d1d"
+              material="shader: flat; opacity: 0.85"
+            >
+              <a-text value="EXIT VR" position="0 0 0.01" align="center" color="#fee2e2" scale="0.20 0.20 0.20" width="2.4" font="kelsonsans"></a-text>
+            </a-plane>
+          </a-entity>
+
+          {/* Compact Peripheral Aptitude MCQ Panel (Only visible inside headset when MCQ active, clear of interviewer center) */}
           {Array.isArray(activeQuestion?.aptitude_options) && activeQuestion.aptitude_options.length > 0 && (
-            <a-entity id="vr-aptitude-panel" position="0 1.72 -1.60" rotation="4 0 0">
+            <a-entity
+              id="vr-aptitude-side-panel"
+              visible={isImmersedAny ? 'true' : 'false'}
+              position="1.44 1.52 -1.28"
+              rotation="0 -26 0"
+              scale="0.72 0.72 0.72"
+            >
               {activeQuestion.aptitude_options.slice(0, 4).map((opt: string, optIdx: number) => {
                 const letter = ['A', 'B', 'C', 'D'][optIdx] || String(optIdx + 1);
                 const val = `Option ${letter}: ${opt}`;
                 const isSel = selectedOption === val;
-                const col = optIdx % 2 === 0 ? -0.58 : 0.58;
-                const row = optIdx < 2 ? 0.14 : -0.14;
-                const truncated = opt.length > 36 ? `${opt.slice(0, 34)}..` : opt;
+                const rowY = 0.24 - optIdx * 0.16;
+                const truncated = opt.length > 32 ? `${opt.slice(0, 30)}..` : opt;
                 return (
                   <a-plane
                     key={`vr-opt-${optIdx}`}
                     id={`vr-opt-${optIdx}`}
-                    class="vr-interactive"
+                    class={isImmersedAny ? 'vr-interactive' : 'vr-interactive-standby'}
                     data-vr-action={`aptitude-${optIdx}`}
-                    position={`${col} ${row} 0`}
-                    width="1.08"
-                    height="0.22"
+                    position={`0 ${rowY} 0`}
+                    width="1.36"
+                    height="0.13"
                     color={isSel ? '#0284c7' : '#0f172a'}
-                    material={`shader: flat; opacity: ${isSel ? 0.96 : 0.88}; transparent: true`}
+                    material={`shader: flat; opacity: ${isSel ? 0.94 : 0.76}; transparent: true`}
                   >
                     <a-text
                       value={`${letter}. ${truncated}`}
                       position="0 0 0.01"
                       align="center"
                       color={isSel ? '#ffffff' : '#e2e8f0'}
-                      scale="0.22 0.22 0.22"
-                      width="4.4"
-                      wrap-count="34"
+                      scale="0.20 0.20 0.20"
+                      width="5.2"
+                      wrap-count="38"
                       font="kelsonsans"
                     ></a-text>
                   </a-plane>
@@ -730,122 +1283,6 @@ export const VRScene = memo(({
               })}
             </a-entity>
           )}
-
-          {/* IN-WORLD 3D INTERACTIVE INTERVIEW CONSOLE (Floats cleanly above the conference tabletop at y=0.74) */}
-          <a-entity id="vr-inworld-controls" position="0 0.98 -0.88" rotation="-18 0 0" scale="0.72 0.72 0.72">
-            <a-plane
-              width="2.18"
-              height="0.54"
-              color="#09090b"
-              material="shader: flat; opacity: 0.94; transparent: true"
-            ></a-plane>
-            <a-plane position="0 0.27 0.004" width="2.18" height="0.014" color="#38bdf8" material="shader: flat"></a-plane>
-
-            <a-text
-              value={`VR CONSOLE | ${monitoringStatusLabel.toUpperCase()} | ${isMicOn ? 'MIC LIVE' : 'MIC MUTED'}`}
-              position="0 0.20 0.012"
-              align="center"
-              color="#94a3b8"
-              scale="0.20 0.20 0.20"
-              width="8.5"
-              font="kelsonsans"
-            ></a-text>
-
-            {/* Row 1 Controls: Start/Repeat, Voice Toggle, Submit, Next */}
-            <a-plane
-              id="vr-btn-repeat"
-              class="vr-interactive"
-              data-vr-action="repeat"
-              position="-0.74 0.04 0.015"
-              width="0.46"
-              height="0.14"
-              color="#1e293b"
-              material="shader: flat"
-            >
-              <a-text value="START / REPEAT" position="0 0 0.01" align="center" color="#f8fafc" scale="0.20 0.20 0.20" width="2.1" font="kelsonsans"></a-text>
-            </a-plane>
-
-            <a-plane
-              id="vr-btn-mic"
-              class="vr-interactive"
-              data-vr-action="toggle-mic"
-              position="-0.25 0.04 0.015"
-              width="0.46"
-              height="0.14"
-              color={isMicOn ? '#059669' : '#0f172a'}
-              material="shader: flat"
-            >
-              <a-text value={isMicOn ? 'STOP VOICE' : 'START VOICE'} position="0 0 0.01" align="center" color="#ffffff" scale="0.20 0.20 0.20" width="2.1" font="kelsonsans"></a-text>
-            </a-plane>
-
-            <a-plane
-              id="vr-btn-submit"
-              class="vr-interactive"
-              data-vr-action="submit"
-              position="0.25 0.04 0.015"
-              width="0.46"
-              height="0.14"
-              color={hasDraftAnswer && !isEvaluatingAnswer ? '#0284c7' : '#334155'}
-              material="shader: flat"
-            >
-              <a-text value={isEvaluatingAnswer ? 'SAVING...' : 'SUBMIT ANSWER'} position="0 0 0.01" align="center" color="#ffffff" scale="0.20 0.20 0.20" width="2.1" font="kelsonsans"></a-text>
-            </a-plane>
-
-            <a-plane
-              id="vr-btn-next"
-              class="vr-interactive"
-              data-vr-action="next"
-              position="0.74 0.04 0.015"
-              width="0.46"
-              height="0.14"
-              color="#1e293b"
-              material="shader: flat"
-            >
-              <a-text value="NEXT QUESTION" position="0 0 0.01" align="center" color="#38bdf8" scale="0.20 0.20 0.20" width="2.1" font="kelsonsans"></a-text>
-            </a-plane>
-
-            {/* Row 2 Controls: Coding Switch (when coding required), Finish Interview, Exit VR */}
-            {activeQuestion?.requires_coding && (
-              <a-plane
-                id="vr-btn-code"
-                class="vr-interactive"
-                data-vr-action="switch-coding"
-                position="-0.62 -0.14 0.015"
-                width="0.62"
-                height="0.13"
-                color="#312e81"
-                material="shader: flat"
-              >
-                <a-text value="OPEN CODE EDITOR" position="0 0 0.01" align="center" color="#c7d2fe" scale="0.19 0.19 0.19" width="2.9" font="kelsonsans"></a-text>
-              </a-plane>
-            )}
-
-            <a-plane
-              id="vr-btn-finish"
-              class="vr-interactive"
-              data-vr-action="finish"
-              position={activeQuestion?.requires_coding ? "0.02 -0.14 0.015" : "-0.34 -0.14 0.015"}
-              width="0.58"
-              height="0.13"
-              color="#0f766e"
-              material="shader: flat"
-            >
-              <a-text value="FINISH & REPORT" position="0 0 0.01" align="center" color="#f0fdfa" scale="0.19 0.19 0.19" width="2.8" font="kelsonsans"></a-text>
-            </a-plane>
-
-            <a-plane
-              id="vr-btn-exit"
-              class="vr-interactive"
-              data-vr-action="exit-vr"
-              position={activeQuestion?.requires_coding ? "0.66 -0.14 0.015" : "0.34 -0.14 0.015"}
-              width="0.58"
-              height="0.13"
-              color="#7f1d1d"
-              material="shader: flat"
-            >
-              <a-text value="EXIT VR ROOM" position="0 0 0.01" align="center" color="#fee2e2" scale="0.19 0.19 0.19" width="2.8" font="kelsonsans"></a-text>
-            </a-plane>
-          </a-entity>
 
         </a-scene>
       )}
@@ -863,7 +1300,8 @@ export const VRScene = memo(({
     prev.selectedOption === next.selectedOption &&
     prev.hasDraftAnswer === next.hasDraftAnswer &&
     prev.vrPresentationMode === next.vrPresentationMode &&
+    prev.isCardboardStereo === next.isCardboardStereo &&
     prev.isWebXRImmersed === next.isWebXRImmersed &&
-    prev.monitoringStatusLabel === next.monitoringStatusLabel
+    prev.lensDistortionEnabled === next.lensDistortionEnabled
   );
 });
