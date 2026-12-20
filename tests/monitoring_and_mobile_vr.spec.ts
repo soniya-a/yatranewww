@@ -434,4 +434,146 @@ test.describe('Authentic Monitoring, Persistence & Mobile Responsive VR Suite', 
     expect(text).toContain('VR Occlusion Active');
     expect(text).toContain('headset-mounted camera cannot observe the candidate');
   });
+
+  test('6. Consecutive sessions on same question set remain strictly isolated & viewport preserves accessibility zoom', async ({ page }) => {
+    // A. Accessibility zoom & CSS viewport fallback check
+    await page.goto('/interview?company=Google&role=Software%20Engineer&vr=true');
+    await expect(page.locator('meta[name="viewport"]')).toBeAttached();
+    const viewportCheck = await page.evaluate(() => {
+      const meta = document.querySelector('meta[name="viewport"]')?.getAttribute('content') || '';
+      const hasVrSafeClass = Array.from(document.styleSheets).some((sheet) => {
+        try {
+          return Array.from(sheet.cssRules).some((r) => r.cssText.includes('.vr-safe-viewport'));
+        } catch {
+          return false;
+        }
+      });
+      return { meta, hasVrSafeClass };
+    });
+    expect(viewportCheck.meta).toContain('viewport-fit=cover');
+    expect(viewportCheck.meta).not.toContain('maximum-scale=1');
+    expect(viewportCheck.meta).not.toContain('user-scalable=no');
+    expect(viewportCheck.hasVrSafeClass).toBeTruthy();
+
+    // B. Two consecutive sessions using the SAME question_set_id: one monitored, one unmonitored
+    const gtRes = await page.request.post('/api/auth/guest-token');
+    expect(gtRes.ok()).toBeTruthy();
+    const { token: guestJwt } = await gtRes.json();
+    const headers = { Authorization: `Bearer ${guestJwt}` };
+
+    const setRes = await page.request.post('/api/interview/generate-canonical-set', {
+      headers,
+      data: { company: 'Google', role: 'Software Engineer', candidateSkills: 'TypeScript, PostgreSQL' }
+    });
+    expect(setRes.ok()).toBeTruthy();
+    const { set_id: sharedSetId } = await setRes.json();
+
+    const now = Date.now();
+    const monitoredSessionId = `SES_MON_${now}`;
+    const monitoredLogs = [
+      { timestamp: now - 8000, marker: 'CAMERA_CONNECTED', confidence: 1, details: 'Session 1 cam active' },
+      { timestamp: now - 6000, marker: 'FACE_PRESENT', confidence: 0.98, details: 'Session 1 single face' },
+      { timestamp: now - 3000, marker: 'FACE_MISSING', confidence: 0.9, durationMs: 3000, details: 'Session 1 absence' }
+    ];
+
+    const saveMon = await page.request.post('/api/interview/session/save', {
+      headers,
+      data: {
+        session_id: monitoredSessionId,
+        question_set_id: sharedSetId,
+        company: 'Google',
+        role: 'Software Engineer',
+        answers: { Q001: 'Session 1 monitored answer using PostgreSQL indexes.' },
+        behavior_logs: monitoredLogs,
+        proctoring_telemetry: { monitoringMode: 'monitored', monitoredDurationMs: 8000, cameraPermission: 'granted', micPermission: 'granted', mediapipeStatus: 'ready' }
+      }
+    });
+    expect(saveMon.ok()).toBeTruthy();
+
+    const gradeMon = await page.request.post('/api/interview/grade', {
+      headers,
+      data: {
+        sessionId: monitoredSessionId,
+        questionSetId: sharedSetId,
+        company: 'Google',
+        role: 'Software Engineer',
+        answers: { Q001: 'Session 1 monitored answer using PostgreSQL indexes.' }
+        // behaviorLogs omitted intentionally -> allowed to hydrate ONLY via authenticated matching sessionId
+      }
+    });
+    expect(gradeMon.ok()).toBeTruthy();
+    const report1 = await gradeMon.json();
+    expect(report1.proctoring_report?.observed_events?.face_present_checks).toBe(1);
+    expect(report1.proctoring_report?.observed_events?.face_missing_count).toBe(1);
+    expect(report1.proctoring_report?.monitoring_status).toBe('active');
+
+    // Session 2: Unmonitored consecutive attempt on EXACT SAME sharedSetId -> MUST NOT inherit Session 1 events!
+    const unmonitoredSessionId = `SES_UNMON_${now}`;
+    const saveUnmon = await page.request.post('/api/interview/session/save', {
+      headers,
+      data: {
+        session_id: unmonitoredSessionId,
+        question_set_id: sharedSetId,
+        company: 'Google',
+        role: 'Software Engineer',
+        answers: { Q001: 'Session 2 unmonitored answer using PostgreSQL indexes.' },
+        behavior_logs: [],
+        proctoring_telemetry: { monitoringMode: 'disabled' }
+      }
+    });
+    expect(saveUnmon.ok()).toBeTruthy();
+
+    const gradeUnmon = await page.request.post('/api/interview/grade', {
+      headers,
+      data: {
+        sessionId: unmonitoredSessionId,
+        questionSetId: sharedSetId,
+        company: 'Google',
+        role: 'Software Engineer',
+        answers: { Q001: 'Session 2 unmonitored answer using PostgreSQL indexes.' },
+        behaviorLogs: [],
+        proctoringTelemetry: { monitoringMode: 'disabled' }
+      }
+    });
+    expect(gradeUnmon.ok()).toBeTruthy();
+    const report2 = await gradeUnmon.json();
+    expect(report2.proctoring_report?.monitoring_status).toBe('disabled');
+    expect(report2.proctoring_report?.observed_events?.face_present_checks).toBe(0);
+    expect(report2.proctoring_report?.observed_events?.face_missing_count).toBe(0);
+    expect(report2.proctoring_report?.observed_events?.event_timeline?.length).toBe(0);
+    expect(report2.proctoring_report?.interpretation?.integrity_status).toBe('Unmonitored Practice');
+
+    // Session 3: Omit sessionId and pass explicit empty behaviorLogs: [] on sharedSetId -> MUST remain unavailable & never pull Session 1!
+    const gradeOmittedSess = await page.request.post('/api/interview/grade', {
+      headers,
+      data: {
+        questionSetId: sharedSetId,
+        company: 'Google',
+        role: 'Software Engineer',
+        answers: { Q001: 'Stateless retry answer on same question set.' },
+        behaviorLogs: [],
+        proctoringTelemetry: {}
+      }
+    });
+    expect(gradeOmittedSess.ok()).toBeTruthy();
+    const report3 = await gradeOmittedSess.json();
+    expect(report3.proctoring_report?.monitoring_status).toBe('unavailable');
+    expect(report3.proctoring_report?.observed_events?.event_timeline?.length).toBe(0);
+    expect(report3.proctoring_report?.interpretation?.integrity_status).toBe('Monitoring Data Unavailable');
+
+    // Also verify cross-guest ownership enforcement on monitoredSessionId returns 403
+    const gt2Res = await page.request.post('/api/auth/guest-token');
+    const { token: guest2Jwt } = await gt2Res.json();
+    const crossUserGrade = await page.request.post('/api/interview/grade', {
+      headers: { Authorization: `Bearer ${guest2Jwt}` },
+      data: {
+        sessionId: monitoredSessionId,
+        questionSetId: sharedSetId,
+        company: 'Google',
+        role: 'Software Engineer',
+        answers: { Q001: 'Unauthorized reuse attempt.' }
+      }
+    });
+    expect(crossUserGrade.status()).toBe(403);
+  });
 });

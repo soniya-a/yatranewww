@@ -145,9 +145,18 @@ test.describe('VR Interview Acceptance Suite', () => {
       }, setId);
     }, { timeout: 15000 }).toBeGreaterThan(0);
 
-    // 5. Verify server session endpoint persistence
+    // 5. Verify zero-trust auth gate AND authenticated server session endpoint persistence
+    const unauthRes = await page.request.get(`http://localhost:3000/api/interview/session/by-set/${setId}`);
+    expect(unauthRes.status()).toBe(401);
+
     await expect.poll(async () => {
-      const res = await page.request.get(`http://localhost:3000/api/interview/session/by-set/${setId}`);
+      const sessionToken = await page.evaluate((targetSetId) => {
+        return localStorage.getItem(`interview_session_token_${targetSetId}`) || '';
+      }, setId);
+      if (!sessionToken) return false;
+      const res = await page.request.get(`http://localhost:3000/api/interview/session/by-set/${setId}`, {
+        headers: { 'x-session-token': sessionToken }
+      });
       if (!res.ok()) return false;
       const data = await res.json();
       return Boolean(data?.answers?.['Q001']?.includes('topological sort'));
@@ -274,9 +283,13 @@ test.describe('VR Interview Acceptance Suite', () => {
     const deskGroup = page.locator('#executive-desk');
     await expect(deskGroup).toBeAttached();
 
-    // 5. Candidate first-person hands
-    const hands = page.locator('#candidate-hands');
-    await expect(hands).toBeAttached();
+    // 5. Replaced candidate-hands placeholder: verify current seated rig cursor, controllers & in-world console
+    const gazeCursor = page.locator('#vr-gaze-cursor');
+    await expect(gazeCursor).toBeAttached();
+    const inWorldConsole = page.locator('#vr-inworld-controls');
+    await expect(inWorldConsole).toBeAttached();
+    await expect(page.locator('#vr-controller-right')).toBeAttached();
+    await expect(page.locator('#vr-controller-left')).toBeAttached();
   });
 
   test('6. Fallback: Desktop 3D remains fully interactive without WebXR or microphone', async ({ page }) => {

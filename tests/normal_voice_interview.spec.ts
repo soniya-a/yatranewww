@@ -79,7 +79,12 @@ test.describe('Normal Voice-to-Voice Interview Flow', () => {
     await page.goto(`http://localhost:3000/interview?setId=${setId}&company=Google&role=Full%20Stack%20Engineer&vr=false`);
     await page.waitForLoadState('networkidle');
 
-    // 4. Wait for Interview UI to load
+    // 4. Wait for Interview UI to load and dismiss Pre-Interview Briefing modal
+    const startModalBtn = page.getByRole('button', { name: /Start Placement Interview|Resume Interview/i });
+    if (await startModalBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await startModalBtn.click();
+      await expect(startModalBtn).toBeHidden({ timeout: 10000 });
+    }
     await page.waitForSelector('text=Interview Question Queue', { timeout: 15000 });
     console.log('[Test] Interview Question Queue is visible in Normal Interview Mode');
 
@@ -140,8 +145,18 @@ test.describe('Normal Voice-to-Voice Interview Flow', () => {
       await expect(q2TextElement).toBeVisible();
     }
 
-    // 9. Verify server session persistence
-    const sessRes = await page.request.get(`http://localhost:3000/api/interview/session/by-set/${setId}`);
+    // 9. Verify zero-trust auth & authenticated server session persistence
+    const unauthSessRes = await page.request.get(`http://localhost:3000/api/interview/session/by-set/${setId}`);
+    expect(unauthSessRes.status()).toBe(401);
+
+    const sessionToken = await page.evaluate((targetSetId) => {
+      return localStorage.getItem(`interview_session_token_${targetSetId}`) || '';
+    }, setId);
+    expect(sessionToken.length).toBeGreaterThan(10);
+
+    const sessRes = await page.request.get(`http://localhost:3000/api/interview/session/by-set/${setId}`, {
+      headers: { 'x-session-token': sessionToken }
+    });
     expect(sessRes.ok()).toBeTruthy();
     const serverSession = await sessRes.json();
     console.log('[Test] Server Session Data:', serverSession);

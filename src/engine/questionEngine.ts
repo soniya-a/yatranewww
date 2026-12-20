@@ -244,9 +244,12 @@ export async function saveInterviewSession(
     answers: { ...(existing?.answers || {}), ...(sessionData.answers || {}) },
     code_answers: { ...(existing?.code_answers || {}), ...(sessionData.code_answers || {}) },
     code_execution_results: { ...(existing?.code_execution_results || {}), ...(sessionData.code_execution_results || {}) },
-    behavior_logs: Array.isArray(sessionData.behavior_logs) && sessionData.behavior_logs.length > 0
-      ? sessionData.behavior_logs.slice(-400)
-      : (existing?.behavior_logs || []),
+    behavior_logs:
+      sessionData.proctoring_telemetry?.monitoringMode === 'disabled'
+        ? []
+        : Array.isArray(sessionData.behavior_logs)
+          ? sessionData.behavior_logs.slice(-400)
+          : (existing?.behavior_logs || []),
     proctoring_telemetry: { ...(existing?.proctoring_telemetry || {}), ...(sessionData.proctoring_telemetry || {}) },
     is_completed: sessionData.is_completed !== undefined ? sessionData.is_completed : (existing?.is_completed || false),
     interview_mode: sessionData.interview_mode || existing?.interview_mode || 'normal',
@@ -280,7 +283,12 @@ export async function saveInterviewSession(
   }
 
   const { session_token: _redacted, ...safeSession } = session;
-  return { ...safeSession, session_id: session.id };
+  const shouldReturnOwnerToken = !existing || (context?.requesterUid && context.requesterUid === session.user_id);
+  return {
+    ...safeSession,
+    session_id: session.id,
+    ...(shouldReturnOwnerToken ? { session_token: sessionToken } : {})
+  };
 }
 
 /**

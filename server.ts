@@ -3936,13 +3936,24 @@ Return ONLY this JSON, nothing else:
       const uid = context.requesterUid || (req as any).user?.uid || 'guest';
       const sessionToken = context.sessionToken || req.body.session_token;
 
-      // Locate or generate canonical question set and hydrate persisted monitoring logs if missing from request body
+      // Locate or generate canonical question set.
+      // STRICT MONITORING ISOLATION: Only retrieve persisted session monitoring if an explicit, authenticated sessionId is provided
+      // and passes ownership + question_set_id verification. Never hydrate monitoring by questionSetId alone.
       let targetSetId = questionSetId || setId;
-      const persistedSess = sessionId
-        ? await getInterviewSession(sessionId, context).catch(() => null)
-        : targetSetId
-          ? await getSessionByQuestionSet(targetSetId, context).catch(() => null)
-          : null;
+      let persistedSess: any = null;
+      if (sessionId) {
+        try {
+          persistedSess = await getInterviewSession(sessionId, context);
+        } catch (sessErr: any) {
+          if (sessErr?.message && sessErr.message.startsWith("FORBIDDEN")) {
+            return res.status(403).json({ error: sessErr.message });
+          }
+          persistedSess = null;
+        }
+        if (persistedSess && targetSetId && persistedSess.question_set_id && persistedSess.question_set_id !== targetSetId) {
+          return res.status(400).json({ error: "Session does not match the specified questionSetId." });
+        }
+      }
       if (!targetSetId && persistedSess?.question_set_id) {
         targetSetId = persistedSess.question_set_id;
       }
@@ -3958,16 +3969,28 @@ Return ONLY this JSON, nothing else:
         targetSetId = canonicalSet.set_id;
       }
 
-      const mergedBehaviorLogs =
-        Array.isArray(behaviorLogs) && behaviorLogs.length > 0
+      const hasExplicitBehaviorLogs =
+        Object.prototype.hasOwnProperty.call(req.body, 'behaviorLogs') && Array.isArray(behaviorLogs);
+      const isMonitoringDisabled =
+        req.body.proctoringTelemetry?.monitoringMode === 'disabled' ||
+        req.body.proctoringTelemetry?.monitoringStatus === 'disabled';
+
+      const resolvedBehaviorLogs = isMonitoringDisabled
+        ? []
+        : hasExplicitBehaviorLogs
           ? behaviorLogs
           : Array.isArray(persistedSess?.behavior_logs)
             ? persistedSess.behavior_logs
             : [];
-      const mergedTelemetry = {
-        ...(persistedSess?.proctoring_telemetry || {}),
-        ...(req.body.proctoringTelemetry || {})
-      };
+
+      const shouldHydrateSessionTelemetry = Boolean(
+        persistedSess &&
+        !isMonitoringDisabled &&
+        (!hasExplicitBehaviorLogs || behaviorLogs.length > 0)
+      );
+      const resolvedTelemetry = shouldHydrateSessionTelemetry
+        ? { ...(persistedSess?.proctoring_telemetry || {}), ...(req.body.proctoringTelemetry || {}) }
+        : { ...(req.body.proctoringTelemetry || {}) };
 
       // Execute comprehensive grounded assessment scorecard evaluation
       const assessmentReport = await evaluateInterview({
@@ -3983,8 +4006,8 @@ Return ONLY this JSON, nothing else:
         codeAnswers: codeAnswers || {},
         codeExecutionResults: codeExecutionResults || {},
         chatHistory: Array.isArray(transcript) ? transcript : [],
-        behaviorLogs: mergedBehaviorLogs,
-        proctoringTelemetry: mergedTelemetry,
+        behaviorLogs: resolvedBehaviorLogs,
+        proctoringTelemetry: resolvedTelemetry,
         parsedResume: parsedResume,
         interviewMode: (interviewMode === 'vr' ? 'vr' : 'normal')
       });

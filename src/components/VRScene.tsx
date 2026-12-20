@@ -312,8 +312,8 @@ export const VRScene = memo(({
             </a-camera>
 
             {/* WebXR Headset Controller Support */}
-            <a-entity laser-controls="hand: right" raycaster="objects: .vr-interactive; far: 12" line="color: #38bdf8; opacity: 0.8"></a-entity>
-            <a-entity laser-controls="hand: left" raycaster="objects: .vr-interactive; far: 12" line="color: #38bdf8; opacity: 0.8"></a-entity>
+            <a-entity id="vr-controller-right" laser-controls="hand: right" raycaster="objects: .vr-interactive; far: 12" line="color: #38bdf8; opacity: 0.8"></a-entity>
+            <a-entity id="vr-controller-left" laser-controls="hand: left" raycaster="objects: .vr-interactive; far: 12" line="color: #38bdf8; opacity: 0.8"></a-entity>
           </a-entity>
 
           {/* CANDIDATE SEATED CHAIR BASE (Visible when candidate looks downward) */}

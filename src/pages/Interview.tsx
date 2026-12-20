@@ -2839,7 +2839,7 @@ export default function Interview() {
           )}
 
           {showVrCodeModal && questions[currentQuestionIndex]?.requires_coding && (
-            <div className="fixed inset-x-3 bottom-16 sm:bottom-24 md:left-1/2 md:-translate-x-1/2 md:w-[680px] z-30 bg-zinc-950/95 border border-cyan-500/40 rounded-2xl shadow-2xl p-3 backdrop-blur-xl max-h-[65dvh] flex flex-col">
+            <div className="fixed inset-x-3 bottom-16 sm:bottom-24 md:left-1/2 md:-translate-x-1/2 md:w-[680px] z-30 bg-zinc-950/95 border border-cyan-500/40 rounded-2xl shadow-2xl p-3 backdrop-blur-xl vr-code-modal-panel flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs text-cyan-300 font-mono font-bold">
                 <span>VR Code &amp; SQL Ground ({questions[currentQuestionIndex]?.coding_language || 'python'})</span>
                 <div className="flex items-center gap-1.5">
@@ -3359,6 +3359,7 @@ export default function Interview() {
                     }
                     setIsCameraOn(false);
                     setMonitoringMode('disabled');
+                    setBehaviorLogs([]);
                     monitoringStartMsRef.current = null;
                     monitoredDurationAccumRef.current = 0;
                     setShowPreInterviewModal(false);
